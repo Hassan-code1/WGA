@@ -1,103 +1,304 @@
-import Image from "next/image";
+"use client";
+
+import { AlertCircle, HelpCircle, RadioTower } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ComplexitySection } from "@/components/ComplexitySection";
+import { InputForm, type PresetSyncSignal } from "@/components/InputForm";
+import { ModesTable } from "@/components/ModesTable";
+import { OnboardingTour, TOUR_STORAGE_KEY } from "@/components/OnboardingTour";
+import { SearchFilterPanel } from "@/components/SearchFilterPanel";
+import { SpectrumChart } from "@/components/SpectrumChart";
+import { SummaryCards } from "@/components/SummaryCards";
+import { ThemeToggle } from "@/components/ThemeProvider";
+import { TopModesAndDegenerates } from "@/components/TopModesAndDegenerates";
+import { WAVEGUIDE_PRESETS } from "@/lib/waveguide/constants";
+import type { AnalysisResult, ModeRecord, WaveguideInput, WaveguidePreset } from "@/lib/waveguide/types";
+
+const INITIAL_WR90_INPUT: WaveguideInput = {
+  a_mm: 22.86,
+  b_mm: 10.16,
+  f_GHz: 10,
+  m_max: 2,
+  n_max: 2,
+};
+
+function DashboardSkeleton() {
+  return (
+    <div className="space-y-6" aria-label="Loading waveguide analysis">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {[0, 1, 2, 3].map((idx) => (
+          <div
+            key={idx}
+            className="rounded-lg border border-[var(--border-crisp)] bg-[var(--bg-surface)] p-4"
+          >
+            <div className="skeleton-shimmer h-3 w-28 rounded" />
+            <div className="skeleton-shimmer mt-3 h-7 w-24 rounded" />
+            <div className="skeleton-shimmer mt-2 h-3 w-36 rounded" />
+          </div>
+        ))}
+      </div>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="skeleton-shimmer h-56 rounded-lg border border-[var(--border-crisp)]" />
+        <div className="skeleton-shimmer h-56 rounded-lg border border-[var(--border-crisp)]" />
+      </div>
+      <div className="skeleton-shimmer h-[360px] rounded-lg border border-[var(--border-crisp)]" />
+    </div>
+  );
+}
 
 export default function Home() {
-  return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              app/page.tsx
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
+  const [result, setResult] = useState<AnalysisResult | null>(null);
+  const [filteredModes, setFilteredModes] = useState<ModeRecord[]>([]);
+  const [analysisKey, setAnalysisKey] = useState<number>(0);
+  const [filterResetKey, setFilterResetKey] = useState<number>(0);
+  const [activePresetId, setActivePresetId] = useState<string>("WR-90");
+  const [presetSync, setPresetSync] = useState<PresetSyncSignal | null>(null);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isTourOpen, setIsTourOpen] = useState<boolean>(false);
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
+  const requestIdRef = useRef<number>(0);
+  const hasCheckedTourRef = useRef<boolean>(false);
+
+  const runAnalysis = useCallback(async (payload: WaveguideInput) => {
+    const requestId = ++requestIdRef.current;
+    setIsLoading(true);
+    setErrorMessage(null);
+
+    try {
+      const response = await fetch("/api/analyze", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(payload),
+      });
+
+      const body = (await response.json()) as AnalysisResult | { error?: string };
+      if (requestId !== requestIdRef.current) {
+        return;
+      }
+
+      if (!response.ok) {
+        const message =
+          "error" in body && typeof body.error === "string"
+            ? body.error
+            : `Analysis request failed with status ${response.status}`;
+        setErrorMessage(message);
+        return;
+      }
+
+      const analysis = body as AnalysisResult;
+      setResult(analysis);
+      setFilteredModes(analysis.modes);
+      setAnalysisKey((prev) => prev + 1);
+      setFilterResetKey((prev) => prev + 1);
+
+      if (!hasCheckedTourRef.current) {
+        hasCheckedTourRef.current = true;
+        try {
+          if (window.localStorage.getItem(TOUR_STORAGE_KEY) !== "true") {
+            window.setTimeout(() => {
+              setIsTourOpen(true);
+            }, 250);
+          }
+        } catch {
+          // Ignore storage errors in restricted environments.
+        }
+      }
+    } catch {
+      if (requestId === requestIdRef.current) {
+        setErrorMessage("Network error while contacting /api/analyze. Please try again.");
+      }
+    } finally {
+      if (requestId === requestIdRef.current) {
+        setIsLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    void runAnalysis(INITIAL_WR90_INPUT);
+  }, [runAnalysis]);
+
+  function handlePresetSelect(preset: WaveguidePreset) {
+    if (isLoading) {
+      return;
+    }
+    const mMax = result?.input.m_max ?? INITIAL_WR90_INPUT.m_max;
+    const nMax = result?.input.n_max ?? INITIAL_WR90_INPUT.n_max;
+    const nextM = mMax === 0 && nMax === 0 ? 2 : mMax;
+    const nextN = mMax === 0 && nMax === 0 ? 2 : nMax;
+
+    setActivePresetId(preset.id);
+    setPresetSync((prev) => ({ preset, seq: (prev?.seq ?? 0) + 1 }));
+    void runAnalysis({
+      a_mm: preset.a_mm,
+      b_mm: preset.b_mm,
+      f_GHz: preset.f_GHz,
+      m_max: nextM,
+      n_max: nextN,
+    });
+  }
+
+  return (
+    <div className="min-h-screen text-[var(--text-primary)]">
+      <header className="print-surface sticky top-0 z-30 border-b border-[var(--border-crisp)] bg-[var(--bg-surface)]/95 backdrop-blur-xs">
+        <div className="mx-auto flex max-w-7xl flex-col gap-2.5 px-4 py-3 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-[var(--border-crisp)]"
+                style={{
+                  backgroundColor: "var(--accent-soft)",
+                  color: "var(--accent)",
+                }}
+              >
+                <RadioTower className="h-4.5 w-4.5" />
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="text-sm font-bold tracking-tight text-[var(--text-primary)] sm:text-base">
+                    Rectangular Waveguide Propagation Analyzer
+                  </h1>
+                  <span
+                    className="rounded border border-[var(--border-crisp)] px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider"
+                    style={{
+                      backgroundColor: "var(--accent-soft)",
+                      color: "var(--accent)",
+                    }}
+                  >
+                    ECT 307
+                  </span>
+                </div>
+                <p className="text-[11px] text-[var(--text-secondary)]">
+                  TE/TM Modal Cutoff, Dispersion &amp; Impedance Instrument
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="no-print flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Waveguide Presets">
+              {WAVEGUIDE_PRESETS.map((preset) => {
+                const isSelected = activePresetId === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    disabled={isLoading}
+                    onClick={() => handlePresetSelect(preset)}
+                    title={preset.description}
+                    className={`rounded-md border px-2.5 py-1 font-mono text-xs font-semibold transition-colors duration-150 disabled:opacity-50 ${
+                      isSelected
+                        ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]"
+                        : "border-[var(--border-crisp)] bg-[var(--bg-surface-2)] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+                    }`}
+                  >
+                    {preset.id}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="h-4 w-px bg-[var(--border-crisp)]" aria-hidden="true" />
+
+            <button
+              type="button"
+              onClick={() => setIsTourOpen(true)}
+              aria-label="Start interactive product tour"
+              className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-crisp)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--bg-surface-2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+            >
+              <HelpCircle className="h-3.5 w-3.5 text-[var(--accent)]" />
+              <span>Tour</span>
+            </button>
+
+            <ThemeToggle />
+          </div>
         </div>
+      </header>
+
+      <main className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6 lg:px-8">
+        {result && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--border-crisp)] bg-[var(--bg-surface)] px-4 py-2 font-mono text-xs tabular-nums text-[var(--text-secondary)]">
+            <span>
+              ACTIVE SWEEP:{" "}
+              <strong className="text-[var(--text-primary)]">
+                {result.input.a_mm} × {result.input.b_mm} mm
+              </strong>{" "}
+              @{" "}
+              <strong className="text-[var(--text-primary)]">{result.input.f_GHz} GHz</strong>
+            </span>
+            <span>
+              BOUNDS: m ≤ {result.input.m_max}, n ≤ {result.input.n_max} ·{" "}
+              {result.totalModes} modes computed
+            </span>
+          </div>
+        )}
+
+        <InputForm
+          initialInput={INITIAL_WR90_INPUT}
+          isLoading={isLoading}
+          presetSync={presetSync}
+          onCustomEdit={() => setActivePresetId("")}
+          onAnalyze={(nextInput) => {
+            void runAnalysis(nextInput);
+          }}
+        />
+
+        {errorMessage && (
+          <div
+            role="alert"
+            className="flex items-center gap-2 rounded-lg border border-[var(--warn)]/40 bg-[var(--warn-bg)] px-4 py-3 text-sm font-medium text-[var(--warn)]"
+          >
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{errorMessage}</span>
+          </div>
+        )}
+
+        {!result && isLoading && <DashboardSkeleton />}
+
+        {result && (
+          <>
+            <SummaryCards
+              result={result}
+              onLoadDefaultPreset={() => handlePresetSelect(WAVEGUIDE_PRESETS[0])}
+            />
+
+            <TopModesAndDegenerates result={result} />
+
+            <SpectrumChart
+              key={`chart-${analysisKey}`}
+              modes={result.modes}
+              operatingFrequencyGHz={result.input.f_GHz}
+            />
+
+            <SearchFilterPanel
+              key={filterResetKey}
+              modes={result.modes}
+              matchedCount={filteredModes.length}
+              onFilteredModesChange={setFilteredModes}
+            />
+
+            <ModesTable
+              modes={filteredModes}
+              allModes={result.modes}
+              input={result.input}
+              onResetFilter={() => {
+                setFilteredModes(result.modes);
+                setFilterResetKey((prev) => prev + 1);
+              }}
+            />
+
+            <ComplexitySection
+              totalModes={result.totalModes}
+              metrics={result.metrics}
+            />
+          </>
+        )}
       </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
+
+      <OnboardingTour isOpen={isTourOpen} onClose={() => setIsTourOpen(false)} />
     </div>
   );
 }
