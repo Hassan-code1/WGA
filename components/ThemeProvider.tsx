@@ -5,7 +5,6 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
   useMemo,
   useSyncExternalStore,
 } from "react";
@@ -57,14 +56,7 @@ function subscribeThemeChanges(callback: () => void): () => void {
 
   const handleStorage = (event: StorageEvent) => {
     if (event.key === THEME_STORAGE_KEY) {
-      const next: ThemeMode =
-        event.newValue === "dark"
-          ? "dark"
-          : event.newValue === "light"
-            ? "light"
-            : window.matchMedia("(prefers-color-scheme: dark)").matches
-              ? "dark"
-              : "light";
+      const next: ThemeMode = event.newValue === "dark" ? "dark" : "light";
       applyThemeToDom(next);
       callback();
     }
@@ -77,30 +69,13 @@ function subscribeThemeChanges(callback: () => void): () => void {
   };
 }
 
-/** Provides synchronized Light ("RF Technical Datasheet") and Dark ("VNA Lab Instrument") themes. */
+/** Provides synchronized Light ("CST Studio Suite") and Dark ("CST Dark CAD") themes, defaulting to Light. */
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const theme = useSyncExternalStore(
     subscribeThemeChanges,
     getDomThemeSnapshot,
     getServerThemeSnapshot
   );
-
-  useEffect(() => {
-    const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
-    const handleSystemChange = (event: MediaQueryListEvent) => {
-      try {
-        const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
-        if (stored !== "light" && stored !== "dark") {
-          applyThemeToDom(event.matches ? "dark" : "light");
-        }
-      } catch {
-        applyThemeToDom(event.matches ? "dark" : "light");
-      }
-    };
-
-    mediaQuery.addEventListener("change", handleSystemChange);
-    return () => mediaQuery.removeEventListener("change", handleSystemChange);
-  }, []);
 
   const setTheme = useCallback((next: ThemeMode) => {
     applyThemeToDom(next);
@@ -133,7 +108,7 @@ export function useTheme(): ThemeContextValue {
   return ctx;
 }
 
-/** Compact header theme switcher with hydration-safe label and icon. */
+/** Compact header ribbon theme switcher with hydration-safe label and icon. */
 export function ThemeToggle() {
   const { theme, toggleTheme } = useTheme();
   const isMounted = useSyncExternalStore(
@@ -148,19 +123,19 @@ export function ThemeToggle() {
     <button
       type="button"
       onClick={toggleTheme}
-      aria-label={isDark ? "Switch to Light Datasheet theme" : "Switch to Dark VNA theme"}
-      title={isDark ? "Switch to Light Datasheet theme" : "Switch to Dark VNA theme"}
-      className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-crisp)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--bg-surface-2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+      aria-label={isDark ? "Switch to CST Studio Suite Light theme" : "Switch to CST Dark CAD theme"}
+      title={isDark ? "Switch to CST Studio Suite Light theme" : "Switch to CST Dark CAD theme"}
+      className="inline-flex items-center gap-1.5 rounded border border-white/20 bg-white/10 px-2.5 py-1.5 text-xs font-medium text-white transition-colors duration-150 hover:border-white/40 hover:bg-[var(--header-bg-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--header-bg)]"
     >
       {isDark ? (
         <>
-          <Sun className="h-3.5 w-3.5 text-[var(--accent)]" />
-          <span className="hidden sm:inline">Datasheet</span>
+          <Sun className="h-3.5 w-3.5 text-white" />
+          <span className="hidden sm:inline">Light</span>
         </>
       ) : (
         <>
-          <Moon className="h-3.5 w-3.5 text-[var(--accent)]" />
-          <span className="hidden sm:inline">VNA Dark</span>
+          <Moon className="h-3.5 w-3.5 text-white" />
+          <span className="hidden sm:inline">Dark CAD</span>
         </>
       )}
     </button>

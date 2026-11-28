@@ -145,35 +145,35 @@ export function InputForm({
   }
 
   const inputClassName =
-    "mt-1.5 w-full rounded-md border border-[var(--border-crisp)] bg-[var(--bg-surface-2)] px-3 py-2 font-mono text-sm tabular-nums text-[var(--text-primary)] transition-colors duration-150 focus:border-[var(--accent)] focus:bg-[var(--bg-surface)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/25";
+    "mt-1 w-full rounded border border-[var(--border-crisp)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono text-xs sm:text-[13px] tabular-nums text-[var(--text-primary)] transition-colors duration-150 focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]/25";
 
   return (
     <section
       data-tour="input-panel"
       aria-label="Waveguide Parameters"
-      className="print-surface rounded-lg border border-[var(--border-crisp)] bg-[var(--bg-surface)] p-5"
+      className="print-surface overflow-hidden rounded-md border border-[var(--border-crisp)] bg-[var(--bg-surface)]"
     >
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <div className="border-b border-[var(--border-crisp)] bg-[var(--toolbar-bg)] px-3.5 py-2.5">
         <div className="flex items-center gap-2">
-          <SlidersHorizontal className="h-4 w-4 text-[var(--accent)]" />
-          <h2 className="text-xs font-semibold uppercase tracking-[0.08em] text-[var(--text-primary)]">
-            Waveguide Geometry &amp; Sweep Bounds
+          <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+          <h2 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--text-primary)]">
+            Waveguide Geometry &amp; Sweep
           </h2>
         </div>
 
-        <span className="font-mono text-[11px] text-[var(--text-secondary)]">
+        <span className="mt-0.5 block font-mono text-[10px] text-[var(--text-secondary)]">
           Air-filled rectangular guide · εᵣ = 1, μᵣ = 1
         </span>
       </div>
 
-      <form onSubmit={handleSubmit} className="mt-4">
-        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-6">
+      <form onSubmit={handleSubmit} className="space-y-2.5 p-3.5">
+        <div className="grid grid-cols-2 gap-3">
           <div>
             <label
               htmlFor="input-a-mm"
               className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-secondary)]"
             >
-              Broad Wall a (mm)
+              Broad a (mm)
             </label>
             <input
               id="input-a-mm"
@@ -193,7 +193,7 @@ export function InputForm({
               htmlFor="input-b-mm"
               className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-secondary)]"
             >
-              Narrow Wall b (mm)
+              Narrow b (mm)
             </label>
             <input
               id="input-b-mm"
@@ -207,33 +207,35 @@ export function InputForm({
               required
             />
           </div>
+        </div>
 
-          <div>
-            <label
-              htmlFor="input-f-ghz"
-              className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-secondary)]"
-            >
-              Frequency f (GHz)
-            </label>
-            <input
-              id="input-f-ghz"
-              type="number"
-              step="any"
-              min="0.0001"
-              max="10000"
-              value={draft.f_GHz}
-              onChange={(e) => handleFieldChange("f_GHz", e.target.value)}
-              className={inputClassName}
-              required
-            />
-          </div>
+        <div>
+          <label
+            htmlFor="input-f-ghz"
+            className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-secondary)]"
+          >
+            Operating Frequency f (GHz)
+          </label>
+          <input
+            id="input-f-ghz"
+            type="number"
+            step="any"
+            min="0.0001"
+            max="10000"
+            value={draft.f_GHz}
+            onChange={(e) => handleFieldChange("f_GHz", e.target.value)}
+            className={inputClassName}
+            required
+          />
+        </div>
 
+        <div className="grid grid-cols-2 gap-3">
           <div>
             <label
               htmlFor="input-m-max"
               className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-secondary)]"
             >
-              Max Index m (0–50)
+              Max m (0–50)
             </label>
             <input
               id="input-m-max"
@@ -253,7 +255,7 @@ export function InputForm({
               htmlFor="input-n-max"
               className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-secondary)]"
             >
-              Max Index n (0–50)
+              Max n (0–50)
             </label>
             <input
               id="input-n-max"
@@ -267,34 +269,34 @@ export function InputForm({
               required
             />
           </div>
+        </div>
 
-          <div className="no-print flex items-end">
-            <button
-              type="submit"
-              disabled={!validation.valid || isLoading}
-              className="flex w-full items-center justify-center gap-2 rounded-md bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-[var(--accent-fg)] transition-colors duration-150 hover:bg-[var(--accent-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-surface)] disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {isLoading ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Analyzing...</span>
-                </>
-              ) : (
-                <>
-                  <Play className="h-4 w-4" />
-                  <span>Analyze</span>
-                </>
-              )}
-            </button>
-          </div>
+        <div className="no-print pt-1">
+          <button
+            type="submit"
+            disabled={!validation.valid || isLoading}
+            className="flex w-full items-center justify-center gap-2 rounded-md bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-[var(--accent-fg)] transition-colors duration-150 hover:bg-[var(--accent-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-surface)] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {isLoading ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>Analyzing...</span>
+              </>
+            ) : (
+              <>
+                <Play className="h-4 w-4" />
+                <span>Analyze</span>
+              </>
+            )}
+          </button>
         </div>
 
         {!validation.valid && validation.error && (
           <div
             role="alert"
-            className="mt-3 flex items-center gap-2 rounded-md border border-[var(--warn)]/40 bg-[var(--warn-bg)] px-3 py-2 text-xs font-medium text-[var(--warn)]"
+            className="flex items-start gap-2 rounded-md border border-[var(--warn)]/40 bg-[var(--warn-bg)] px-3 py-2 text-xs font-medium text-[var(--warn)]"
           >
-            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
             <span>{validation.error}</span>
           </div>
         )}
@@ -302,15 +304,14 @@ export function InputForm({
         {showAspectWarning && (
           <div
             role="status"
-            className="mt-3 flex items-center gap-2 rounded-md border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-3 py-2 text-xs font-medium text-[var(--text-primary)]"
+            className="flex items-start gap-2 rounded-md border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-3 py-2 text-xs font-medium text-[var(--text-primary)]"
           >
-            <AlertTriangle className="h-4 w-4 shrink-0 text-[var(--accent)]" />
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" />
             <span>
               Advisory: Broad wall <code className="font-mono font-semibold">a &lt; b</code> (
-              <span className="font-mono tabular-nums">{aVal} mm &lt; {bVal} mm</span>). Standard
-              rectangular waveguide convention defines{" "}
-              <code className="font-mono font-semibold">a ≥ b</code> so{" "}
-              <code className="font-mono font-semibold">TE10</code> is the dominant mode.
+              <span className="font-mono tabular-nums">{aVal} &lt; {bVal} mm</span>). Standard
+              rectangular convention uses <code className="font-mono font-semibold">a ≥ b</code>{" "}
+              for <code className="font-mono font-semibold">TE10</code> dominance.
             </span>
           </div>
         )}

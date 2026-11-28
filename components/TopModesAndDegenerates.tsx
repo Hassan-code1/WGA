@@ -1,4 +1,5 @@
 import { Layers, ListOrdered } from "lucide-react";
+import { memo } from "react";
 import type { AnalysisResult } from "@/lib/waveguide/types";
 
 interface TopModesAndDegeneratesProps {
@@ -6,7 +7,9 @@ interface TopModesAndDegeneratesProps {
 }
 
 /** Displays the first 5 modes in ascending cutoff order alongside degenerate mode clusters. */
-export function TopModesAndDegenerates({ result }: TopModesAndDegeneratesProps) {
+export const TopModesAndDegenerates = memo(function TopModesAndDegenerates({
+  result,
+}: TopModesAndDegeneratesProps) {
   return (
     <section
       aria-label="Lowest Cutoff Modes and Degeneracies"
@@ -114,4 +117,4 @@ export function TopModesAndDegenerates({ result }: TopModesAndDegeneratesProps) 
       </article>
     </section>
   );
-}
+});

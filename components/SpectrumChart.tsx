@@ -1,7 +1,7 @@
 "use client";
 
 import { BarChart3, ChevronLeft, ChevronRight } from "lucide-react";
-import { useState, useSyncExternalStore } from "react";
+import { memo, useMemo, useState, useSyncExternalStore } from "react";
 import {
   Bar,
   BarChart,
@@ -39,20 +39,20 @@ const MAX_CHART_MODES_PER_PAGE = 40;
 
 const CHART_THEME_COLORS = {
   light: {
-    axisTick: "#5C6470",
-    gridStroke: "#E2DFD5",
-    propBar: "#0F7B55",
-    evanBar: "#646D7A",
-    refLine: "#C93B3B",
-    cursorFill: "rgba(184, 93, 25, 0.08)",
+    axisTick: "#526071",
+    gridStroke: "#CBD4DF",
+    propBar: "#1E8E3E",
+    evanBar: "#64748B",
+    refLine: "#CC1F1F",
+    cursorFill: "rgba(15, 76, 117, 0.08)",
   },
   dark: {
-    axisTick: "#8E99A8",
-    gridStroke: "#232A34",
+    axisTick: "#94A3B8",
+    gridStroke: "#283342",
     propBar: "#2FD08A",
-    evanBar: "#7A8594",
-    refLine: "#F25F5C",
-    cursorFill: "rgba(224, 142, 69, 0.10)",
+    evanBar: "#64748B",
+    refLine: "#F04444",
+    cursorFill: "rgba(56, 152, 236, 0.10)",
   },
 } as const;
 
@@ -106,7 +106,10 @@ function SpectrumTooltip({ active, payload }: CustomTooltipProps) {
 }
 
 /** Theme-synchronized cutoff frequency spectrum bar chart with 40-bar pagination. */
-export function SpectrumChart({ modes, operatingFrequencyGHz }: SpectrumChartProps) {
+export const SpectrumChart = memo(function SpectrumChart({
+  modes,
+  operatingFrequencyGHz,
+}: SpectrumChartProps) {
   const { theme } = useTheme();
   const [page, setPage] = useState(0);
   const mounted = useSyncExternalStore(
@@ -121,16 +124,18 @@ export function SpectrumChart({ modes, operatingFrequencyGHz }: SpectrumChartPro
   const startIdx = safePage * MAX_CHART_MODES_PER_PAGE;
   const endIdx = Math.min(modes.length, startIdx + MAX_CHART_MODES_PER_PAGE);
   const isPaginated = modes.length > MAX_CHART_MODES_PER_PAGE;
-  const visibleModes = isPaginated ? modes.slice(startIdx, endIdx) : modes;
 
-  const data: ChartDatum[] = visibleModes.map((mode) => ({
-    id: mode.id,
-    fc_GHz: Number(mode.fc_GHz.toFixed(4)),
-    status: mode.status,
-    type: mode.type,
-    beta: mode.beta,
-    impedance: mode.impedance,
-  }));
+  const data: ChartDatum[] = useMemo(() => {
+    const visibleModes = isPaginated ? modes.slice(startIdx, endIdx) : modes;
+    return visibleModes.map((mode) => ({
+      id: mode.id,
+      fc_GHz: Number(mode.fc_GHz.toFixed(4)),
+      status: mode.status,
+      type: mode.type,
+      beta: mode.beta,
+      impedance: mode.impedance,
+    }));
+  }, [modes, isPaginated, startIdx, endIdx]);
 
   return (
     <section
@@ -287,4 +292,4 @@ export function SpectrumChart({ modes, operatingFrequencyGHz }: SpectrumChartPro
       </div>
     </section>
   );
-}
+});

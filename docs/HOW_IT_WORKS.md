@@ -1,6 +1,6 @@
-# How It Works — Architecture, Electromagnetics & Algorithms
+# How It Works — wvmodule Architecture, Electromagnetics & Algorithms
 
-The **Rectangular Waveguide Propagation Analyzer (`WGA`)** is a full-stack Next.js 15 App Router application designed for **ECT 307**. It combines air-filled rectangular waveguide electromagnetics with explicit, custom-implemented Data Structures & Algorithms (no built-in `Array.prototype.sort`, `.find`, or `.filter` in the core DSA modules).
+**wvmodule** is a standalone Next.js 15 App Router RF and microwave engineering application. It combines air-filled rectangular waveguide electromagnetics with explicit, custom-implemented Data Structures & Algorithms (avoiding built-in `Array.prototype.sort`, `.find`, or `.filter` in the core DSA modules).
 
 ---
 
@@ -8,30 +8,32 @@ The **Rectangular Waveguide Propagation Analyzer (`WGA`)** is a full-stack Next.
 
 ```mermaid
 flowchart TD
-    UI["Browser UI (app/page.tsx)"] -->|"Initial WR-90 sweep or Form Submit / Preset Click"| API["POST /api/analyze (app/api/analyze/route.ts)"]
-    API -->|"1. Content-Type & 16 KB Payload Guards"| ZOD["2. Zod Schema Validation"]
+    UI["Browser UI (app/page.tsx)"] -->|"Initial WR-90 sweep or Form Submit / Preset Click"| CACHE{"32-Entry Client LRU Cache"}
+    CACHE -->|"Cache Hit"| RESP["Instant AnalysisResult"]
+    CACHE -->|"Cache Miss"| API["POST /api/analyze (app/api/analyze/route.ts)"]
+    API -->|"1. Rate Limit, Content-Type & 4 KB Guards"| ZOD["2. Zod Schema Validation"]
     ZOD -->|"Valid WaveguideInput"| ANALYZER["analyzeWaveguide() (lib/waveguide/analyzer.ts)"]
     ANALYZER -->|"Step 1"| PHYS["generateModes() (lib/waveguide/physics.ts)"]
     PHYS -->|"Unsorted ModeRecord[]"| SORT["mergeSort() (lib/waveguide/algorithms.ts)"]
     SORT -->|"Sorted ModeRecord[] + metrics"| DEGEN["findDegenerateModes() (lib/waveguide/algorithms.ts)"]
     DEGEN -->|"DegenerateGroup[] + single pass stats"| RESP["JSON AnalysisResult (HTTP 200)"]
-    RESP -->|"Updates Dashboard State"| DASH["Dashboard Components"]
+    RESP -->|"Updates Dashboard State"| DASH["4-Stage Workbench"]
     DASH -->|"KPIs & Clusters"| CARDS["SummaryCards & TopModesAndDegenerates"]
-    DASH -->|"Visual Spectrum"| CHART["SpectrumChart (Recharts, 40/page)"]
+    DASH -->|"Visual Spectrum"| CHART["SpectrumChart (Lazy Recharts, 40/page)"]
     DASH -->|"Live Client Filtering"| FILTER["SearchFilterPanel -> filterModesPipeline()"]
     FILTER -->|"Filtered ModeRecord[]"| TABLE["ModesTable (Copy, Safe CSV, Print)"]
 ```
 
-1. On initial load, `app/page.tsx` automatically triggers a `POST /api/analyze` request for **WR-90 (X-Band)**: `a_mm = 22.86`, `b_mm = 10.16`, `f_GHz = 10`, `m_max = 2`, `n_max = 2`.
-2. `app/api/analyze/route.ts` runs in the **Node.js runtime**, validates headers, body size (max `16,384` bytes), JSON syntax, and Zod numeric constraints, then calls `analyzeWaveguide(input)`.
+1. On initial load, `app/page.tsx` automatically triggers a `POST /api/analyze` request for **WR-90 (X-Band)**: `a_mm = 22.86`, `b_mm = 10.16`, `f_GHz = 10`, `m_max = 2`, `n_max = 2`. Repeated parameter sweeps hit a 32-entry in-memory LRU cache before issuing network calls.
+2. `app/api/analyze/route.ts` runs in the **Node.js runtime**, enforcing per-IP sliding-window rate limits (`60 req/min`), strict `application/json` `Content-Type` checks, streaming body size limits (max `4,096` bytes), JSON syntax checks, and Zod numeric constraints, then calls `analyzeWaveguide(input)`.
 3. `analyzeWaveguide` generates all valid modes, sorts them ascending by cutoff frequency $f_c$ with a custom stable Merge Sort, groups degenerate modes, and extracts propagating counts and velocity extremes.
-4. The frontend renders KPI cards, top-5 modes, degenerate clusters, the cutoff spectrum bar chart, the custom-DSA filter bar, the full sorted table, and the live algorithmic telemetry panel.
+4. The frontend renders KPI cards, top-5 modes, degenerate clusters, the lazy-loaded cutoff spectrum bar chart, the custom-DSA filter bar, the full sorted table, the live algorithmic telemetry panel, the 3D/2D Maxwell field visualizer, and the 2-port RF Network Lab.
 
 ---
 
 ## 2. Electromagnetics & Physics Model (`lib/waveguide/physics.ts`, `constants.ts`)
 
-The analyzer models an **air-filled rectangular metallic waveguide** ($\varepsilon_r = 1$, $\mu_r = 1$) with broad wall $a$ and narrow wall $b$.
+The solver models an **air-filled rectangular metallic waveguide** ($\varepsilon_r = 1$, $\mu_r = 1$) with broad wall $a$ and narrow wall $b$.
 
 ### Physical Constants (`lib/waveguide/constants.ts`)
 
@@ -104,13 +106,15 @@ After `mergeSort`, `analyzeWaveguide` performs a single $O(N)$ pass to count TE/
 
 ---
 
-## 4. UI Components & Safety Features
+## 4. 4-Stage UI Workbench & Safety Features
 
-- **`InputForm.tsx`:** Validates `a_mm`, `b_mm`, `f_GHz` $\in (0, 10000]$ and integer `m_max`, `n_max` $\in [0, 50]$ (requiring at least one index $\ge 1$). Displays an informational advisory banner if $a < b$ (since standard convention defines $a \ge b$ so $\text{TE}_{10}$ is dominant).
-- **`SummaryCards.tsx`:** Displays Dominant Mode, Propagating Modes (`propagatingCount / totalModes`), Highest Phase Velocity ($v_p$), and Lowest Group Velocity ($v_g$) with copy-to-clipboard buttons and a quick "Load WR-90" reset when 0 modes propagate.
-- **`TopModesAndDegenerates.tsx`:** Shows the first 5 modes in ascending $f_c$ order and all detected degenerate mode clusters.
-- **`SpectrumChart.tsx`:** Renders a Recharts `BarChart` comparing each mode's $f_c$ against a dashed red reference line for operating frequency $f$, paginating at **40 bars per page** so sweeps up to $50 \times 50$ (`5,100` modes) stay legible and responsive.
-- **`SearchFilterPanel.tsx`:** Live Task D controls with active filter pills, match counter badge (`Matched X of Y modes`), and `Reset All`.
-- **`ModesTable.tsx` & `lib/waveguide/csv.ts`:** Displays rank, mode ID, TE/TM badge, $f_c$, status, $\beta$, $v_p$, $v_g$, $Z$, per-row copy, `window.print()` datasheet view (`@media print` in `app/globals.css`), and RFC-4180 CSV export. `sanitizeCsvCell` neutralizes spreadsheet formula injection by prefixing values matching `/^[=+\-@\t\r\n]|^\s+[=+\-@]/` with `'`.
-- **`ComplexitySection.tsx`:** Collapsible panel explaining the Big-O complexity alongside live Merge Sort timing (`ms`) and comparison count.
-- **`ThemeProvider.tsx` & `OnboardingTour.tsx`:** Light ("Datasheet") / Dark ("VNA Dark") theme switching with an inline FOUC-prevention script in `app/layout.tsx`, plus a 5-step keyboard-navigable (`ArrowLeft`, `ArrowRight`, `Escape`, `Tab` trap) spotlight tour.
+- **`WorkbenchHeader.tsx`, `BrandLogo.tsx` & `GeometryDock.tsx` (`InputForm.tsx`, `lib/waveguide/workflow.ts`):** Sticky header with `BrandLogo` (`/logoWvmodule.svg` + CST geometric SVG fallback), `WR-90`/`WR-137`/`WR-62` presets, `? Tour`, `Print Report`, GitHub Connect link, and theme toggle, paired with the persistent Geometry Control Dock. `InputForm.tsx` validates `a_mm`, `b_mm`, `f_GHz` $\in (0, 10000]$ and integer `m_max`, `n_max` $\in [0, 50]$ (requiring at least one index $\ge 1$) and shows an advisory if $a < b$; `GeometryDock.tsx` renders the live single-mode bandwidth $[f_{c1}, f_{c2}]$ and operating regime badge (`Single-Mode`, `Below Cutoff`, `Overmoded`, `Degenerate Dominant`).
+- **`WorkflowTabs.tsx`:** Accessible 4-stage `tablist` (`Overview & Spectrum`, `Mode Explorer & DSA`, `Field Patterns`, `RF Network Lab`) with roving `tabIndex` and `ArrowLeft`/`ArrowRight`/`Home`/`End` keyboard navigation.
+- **`SummaryCards.tsx` & `TopModesAndDegenerates.tsx` (Stage 1):** Displays Dominant Mode, Propagating Modes (`propagatingCount / totalModes`), Highest Phase Velocity ($v_p$), Lowest Group Velocity ($v_g$) with copy-to-clipboard, first 5 modes in ascending $f_c$ order, and detected degenerate mode clusters.
+- **`SpectrumChart.tsx` (Stage 1):** Lazy-loaded Recharts `BarChart` comparing each mode's $f_c$ against a dashed red reference line for operating frequency $f$, paginating at **40 bars per page** so sweeps up to $50 \times 50$ (`5,100` modes) stay legible and responsive.
+- **`SearchFilterPanel.tsx` (Stage 2):** Live mode-search & cutoff-filter controls with active filter pills, match counter badge (`Matched X of Y modes`), and `Reset All`.
+- **`ModesTable.tsx` & `lib/waveguide/csv.ts` (Stage 2):** Displays rank, mode ID, TE/TM badge, $f_c$, status, $\beta$, $v_p$, $v_g$, $Z$, per-row **View Fields** quick-jump to Stage 3, per-row copy, unified Light-mode `window.print()` report (`@media print` in `app/globals.css` + `PrintGeometrySummary.tsx`), and RFC-4180 CSV export. `sanitizeCsvCell` neutralizes spreadsheet formula injection by prefixing values matching `/^[=+\-@\t\r\n]|^\s+[=+\-@]/` with `'`.
+- **`ComplexitySection.tsx` (Stage 2):** Collapsible panel explaining the Big-O complexity alongside live Merge Sort timing (`ms`) and comparison count.
+- **`FieldPatternViewer.tsx` & `lib/waveguide/fields.ts` (Stage 3):** Lazy-loaded procedural HiDPI HTML5 Canvas visualizer evaluating exact closed-form $\text{TE}_{mn}$ / $\text{TM}_{mn}$ Maxwell fields across an interactive `3D Block (CST View)` and `2D XY`, `XZ`, `YZ` planes with E/H vector toggles, intensity heatmap, out-of-plane `⊙`/`⊗` glyphs, and a "How to Identify This Mode" callout.
+- **`RfNetworkLab.tsx`, `SmithChart.tsx` & `lib/waveguide/rfNetwork.ts` (Stage 4):** Lazy-loaded 120-point 2-port ABCD frequency sweep over $[0.5 f_c, 2.0 f_c]$ with **dB / Linear** $S_{11}/S_{21}$ plots, VSWR chart (`2.0` threshold), configurable length $L$, port impedance $Z_0$, load presets/custom $Z_L$, and an interactive custom SVG Smith Chart plotting $\Gamma_{\text{in}}(f)$ and normalized $z = r + jx$.
+- **`ThemeProvider.tsx` & `OnboardingTour.tsx`:** Light ("CST Studio Suite") / Dark ("Dark CAD") theme switching with an inline FOUC-prevention script in `app/layout.tsx`, plus a lazy-loaded **7-step tab-aware** keyboard-navigable (`ArrowLeft`, `ArrowRight`, `Escape`, `Tab` trap) spotlight tour (`waveguide_tour_completed_v2`).

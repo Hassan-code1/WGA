@@ -10,10 +10,13 @@ The backend exposes a single stateless analysis endpoint implemented in [`app/ap
 POST /api/analyze
 ```
 
+All other HTTP methods (`GET`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`) return **`405 Method Not Allowed`** with `Allow: POST`.
+
 ### Request Headers & Guards
 
-- **Content-Type:** Accepts `application/json`, `*+json`, `text/plain`, or omitted `Content-Type` (if body is valid JSON). Any other media type (e.g., `application/xml`) returns **`415 Unsupported Media Type`**.
-- **Maximum Request Size:** **`16,384` bytes (16 KB)**. Checked via `Content-Length` header and actual UTF-8 byte length; larger payloads return **`413 Payload Too Large`**.
+- **Rate Limit:** Sliding-window per-IP limit of **`60` requests per `60` seconds** (bounded store up to `10,000` tracked IPs with stale-bucket eviction). Exceeding the limit returns **`429 Too Many Requests`** with a `Retry-After` header.
+- **Content-Type:** Strictly requires `application/json` (parameters such as `; charset=utf-8` are accepted). Missing or any other media type returns **`415 Unsupported Media Type`**.
+- **Maximum Request Size:** **`4,096` bytes (4 KB)**. Checked via `Content-Length` header and streaming UTF-8 byte count; larger payloads abort stream reading and return **`413 Payload Too Large`**.
 
 ---
 
@@ -102,7 +105,9 @@ Returns the complete sorted modal analysis payload defined in [`lib/waveguide/ty
 
 | Status | Cause | Body Shape |
 | :--- | :--- | :--- |
-| `400 Bad Request` | Invalid JSON payload, Zod schema failure, `m_max === 0 && n_max === 0`, or sub-atomic dimensions producing non-finite $f_c$ | `{ "error": "...", "details"?: [{ "path": "...", "message": "..." }] }` |
-| `413 Payload Too Large` | Request body exceeds `16,384` bytes | `{ "error": "Request body exceeds maximum allowed size" }` |
-| `415 Unsupported Media Type` | Disallowed `Content-Type` header | `{ "error": "Unsupported Content-Type; expected application/json" }` |
+| `400 Bad Request` | Invalid JSON payload, non-object JSON, Zod schema failure, `m_max === 0 && n_max === 0`, or sub-atomic dimensions producing non-finite $f_c$ | `{ "error": "...", "details"?: [{ "path": "...", "message": "..." }] }` |
+| `405 Method Not Allowed` | Non-POST HTTP method (`Allow: POST` header set) | `{ "error": "Method not allowed" }` |
+| `413 Payload Too Large` | Request body exceeds `4,096` bytes | `{ "error": "Request body exceeds maximum allowed size" }` |
+| `415 Unsupported Media Type` | Missing or non-`application/json` `Content-Type` header | `{ "error": "Unsupported Content-Type; expected application/json" }` |
+| `429 Too Many Requests` | Per-IP rate limit exceeded (`Retry-After` header set) | `{ "error": "Too many requests. Please try again shortly." }` |
 | `500 Internal Server Error` | Unexpected server exception (no stack traces leaked) | `{ "error": "Internal server error" }` |

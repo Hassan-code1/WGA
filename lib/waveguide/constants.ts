@@ -9,6 +9,9 @@ export const ETA_0 = 376.730313668;
 /** Cutoff frequency tolerance for grouping degenerate modes (GHz). */
 export const DEGENERACY_EPSILON = 1e-4;
 
+/** LocalStorage key tracking interactive product tour completion. */
+export const TOUR_STORAGE_KEY = "waveguide_tour_completed_v2";
+
 /** Standard rectangular waveguide presets for quick benchmark analysis. */
 export const WAVEGUIDE_PRESETS: readonly WaveguidePreset[] = [
   {

@@ -1,14 +1,14 @@
 {
-  "name": "wga",
-  "version": "0.1.0",
+  "name": "wvmodule",
+  "version": "1.0.0",
   "private": true,
+  "homepage": "https://github.com/Hassan-code1",
   "scripts": {
     "dev": "next dev --turbopack",
     "build": "next build --turbopack",
     "start": "next start",
     "lint": "eslint",
-    "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "test": "vitest run"
   },
   "dependencies": {
     "lucide-react": "^1.82.0",

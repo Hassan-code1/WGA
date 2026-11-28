@@ -1,7 +1,0 @@
-# ECT 307 Assignment Rubric Checklist
-
-- [ ] **Task A — Geometry & Mode Generation:** Inputs `a (mm)`, `b (mm)`, `f (GHz)`, `m_max`, `n_max`; valid TE & TM modes only; consistent naming (`TE10`, `TM11`); structured `ModeRecord[]`; zero duplicates; informational warning banner if `a < b`.
-- [ ] **Task B — Cutoff & Sorting:** Accurate `fc_GHz`; dominant mode identified; first 5 modes in ascending `fc` order; degenerate mode groups detected; custom Merge Sort implemented; time/space complexity explained with live runtime metrics (`ms`, comparisons).
-- [ ] **Task C — Propagation Characteristics:** `beta`, `vp`, `vg`, `Z_TE`, `Z_TM` stored in structured records; propagating count displayed; Evanescent modes labeled `"Evanescent"` with `—` for parameters; highest `vp` and lowest `vg` modes identified (handling ties).
-- [ ] **Task D — Searching & Filtering:** Search by exact mode name (`TE10`, `TM11`); find all modes with `fc < f_threshold`; find all modes in cutoff range `[f_low, f_high]`; reset filter + match counter badge.
-- [ ] **Task E — Reporting & Display:** Organized TE/TM summary, full sorted table, dominant & first 5 modes, propagation status & parameters, Cutoff Spectrum chart (`recharts`), CSV export, and print-friendly report view (`window.print()`).

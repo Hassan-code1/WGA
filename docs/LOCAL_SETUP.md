@@ -1,6 +1,6 @@
-# Local Setup & Troubleshooting Guide
+# Local Setup & Troubleshooting Guide — wvmodule
 
-This guide covers everything needed to run, test, and inspect the **Rectangular Waveguide Propagation Analyzer (`WGA`)** locally on Windows, macOS, or Linux.
+This guide covers everything needed to run, test, and inspect **wvmodule** locally on Windows, macOS, or Linux.
 
 ---
 
@@ -8,22 +8,23 @@ This guide covers everything needed to run, test, and inspect the **Rectangular 
 
 | Tool | Required Version | Notes |
 | :--- | :--- | :--- |
-| **Node.js** | **20+** (22 LTS recommended) | `.nvmrc` and `.node-version` in `WGA/` specify `22`. Verified on `v22.16.0`. |
-| **npm** | **10+** | Bundled with Node.js (verified on `10.9.2`). |
+| **Node.js** | **20+** (22 LTS recommended) | `.nvmrc` and `.node-version` in `WGA/` specify `22`. |
+| **npm** | **10+** | Bundled with Node.js. |
 | **Git** | Optional | Only needed if cloning or checking repository status. |
 
 ### Environment Variables & External Services
 
-- **No `.env` file is required.**
-- **No database, Docker container, or API key is required.**
-- All physics calculations and DSA routines execute locally in the Next.js Node.js API route (`POST /api/analyze`) and in the browser.
+- **Zero secret API keys, tokens, or databases are required.**
+- All physics calculations, custom DSA routines, 3D/2D field sampling, and RF network sweeps execute locally in the Next.js Node.js API route (`POST /api/analyze`) and in the browser.
+- Optional public configuration is documented in `WGA/.env.example`:
+  - `NEXT_PUBLIC_SITE_URL=https://wvmodule.vercel.app` (used by `metadataBase` and OpenGraph metadata in `app/layout.tsx`).
 - Note: `app/layout.tsx` uses `next/font/google` to load `IBM Plex Sans` and `JetBrains Mono`. An internet connection is helpful during the first dev/build run so Next.js can fetch/cache those fonts.
 
 ---
 
 ## 2. Installation & Running Locally
 
-All commands must be run inside the `WGA/` directory (not the parent `WaveGuide/` folder):
+All commands must be run inside the `WGA/` directory (where `package.json` resides):
 
 ```bash
 cd WGA
@@ -62,10 +63,10 @@ npm run start
 Run the full quality and test suite inside `WGA/`:
 
 ```bash
-npm run typecheck   # TypeScript strict check (tsc --noEmit)
+npx tsc --noEmit    # TypeScript strict check
 npm run lint        # ESLint (next/core-web-vitals + next/typescript)
-npm run test        # Vitest suite (19 tests in __tests__/waveguide.test.ts)
-npm run build       # Production Next.js build
+npx vitest run      # Vitest suite (also available via npm run test)
+npm run build       # Production Next.js build with Turbopack
 ```
 
 ---
@@ -105,10 +106,10 @@ Invoke-RestMethod -Uri "http://localhost:3000/api/analyze" `
 
 The UI stores two small preferences in `window.localStorage`:
 
-- `waveguide_theme_v1` — `"light"` or `"dark"` (defaults to system preference if unset).
-- `waveguide_tour_completed_v1` — `"true"` once the 5-step onboarding tour is finished or closed.
+- `waveguide_theme_v1` — `"light"` or `"dark"` (defaults to `"light"` if unset).
+- `waveguide_tour_completed_v2` — `"true"` once the 7-step onboarding tour is finished or skipped.
 
-To replay the automatic first-visit onboarding tour, click the **Tour** button in the top navigation bar, or clear `waveguide_tour_completed_v1` in your browser DevTools Application/Storage tab.
+To replay the automatic first-visit onboarding tour, click the **? Tour** button in the top navigation bar, or clear `waveguide_tour_completed_v2` in your browser DevTools Application/Storage tab.
 
 ---
 
@@ -131,9 +132,9 @@ On Windows systems with restricted PowerShell execution policies, running `npm` 
    Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned
    ```
 
-### Running `npm` in the Wrong Directory (`WaveGuide/` instead of `WaveGuide/WGA/`)
+### Running `npm` in the Wrong Directory (Repository Root Instead of `WGA/`)
 
-There is no `package.json` in `WaveGuide/`. Always `cd WGA` before running any `npm` command.
+`package.json` lives inside `WGA/`. Always `cd WGA` before running any `npm` command.
 
 ### Port `3000` Already in Use
 

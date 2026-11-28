@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown, ChevronUp, Cpu } from "lucide-react";
-import { useState } from "react";
+import { memo, useState } from "react";
 import type { AnalysisMetrics } from "@/lib/waveguide/types";
 
 interface ComplexitySectionProps {
@@ -10,7 +10,10 @@ interface ComplexitySectionProps {
 }
 
 /** Collapsible algorithmic complexity breakdown paired with live Merge Sort runtime telemetry. */
-export function ComplexitySection({ totalModes, metrics }: ComplexitySectionProps) {
+export const ComplexitySection = memo(function ComplexitySection({
+  totalModes,
+  metrics,
+}: ComplexitySectionProps) {
   const [isExpanded, setIsExpanded] = useState(false);
 
   return (
@@ -22,7 +25,7 @@ export function ComplexitySection({ totalModes, metrics }: ComplexitySectionProp
         type="button"
         onClick={() => setIsExpanded((prev) => !prev)}
         aria-expanded={isExpanded}
-        className="flex w-full flex-col gap-2 p-4 text-left transition-colors duration-150 hover:bg-[var(--bg-surface-2)]/60 sm:flex-row sm:items-center sm:justify-between"
+        className="flex w-full flex-col gap-2 rounded-lg p-4 text-left transition-colors duration-150 hover:bg-[var(--bg-surface-2)]/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] sm:flex-row sm:items-center sm:justify-between"
       >
         <div className="flex items-center gap-2">
           <Cpu className="h-4 w-4 text-[var(--accent)]" />
@@ -54,8 +57,11 @@ export function ComplexitySection({ totalModes, metrics }: ComplexitySectionProp
         </div>
       </button>
 
-      {isExpanded && (
-        <div className="grid grid-cols-1 gap-4 border-t border-[var(--border-crisp)] p-5 md:grid-cols-3">
+      <div
+        className={`${
+          isExpanded ? "grid" : "hidden print:grid"
+        } grid-cols-1 gap-4 border-t border-[var(--border-crisp)] p-5 md:grid-cols-3`}
+      >
           <div className="rounded-md border border-[var(--border-crisp)] bg-[var(--bg-surface-2)] p-4">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">
@@ -111,7 +117,6 @@ export function ComplexitySection({ totalModes, metrics }: ComplexitySectionProp
             </p>
           </div>
         </div>
-      )}
     </section>
   );
-}
+});

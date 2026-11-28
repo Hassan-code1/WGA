@@ -2,8 +2,9 @@
 
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { TOUR_STORAGE_KEY } from "@/lib/waveguide/constants";
 
-export const TOUR_STORAGE_KEY = "waveguide_tour_completed_v1";
+export { TOUR_STORAGE_KEY };
 
 interface TourStep {
   target: string;
@@ -14,33 +15,45 @@ interface TourStep {
 const TOUR_STEPS: readonly TourStep[] = [
   {
     target: "input-panel",
-    title: "Standard Presets & Geometry",
+    title: "Welcome to wvmodule · Geometry & Presets",
     description:
-      "Select WR-90, WR-137, or WR-62 presets in the top bar—or enter custom dimensions a, b, operating frequency f, and mode index limits (m, n) to sweep.",
+      "Welcome to the wvmodule RF engineering workbench. Pick WR-90, WR-137, or WR-62 presets in the top bar—or enter custom dimensions a, b, operating frequency f, and mode limits (m, n) in this Geometry Control Dock. Check the Live Design Status strip below for the single-mode bandwidth [fc1, fc2].",
   },
   {
     target: "summary-cards",
-    title: "Key Propagation Metrics",
+    title: "Stage 1 · Propagation Parameters & Metrics",
     description:
-      "Inspect the dominant mode, propagating-to-total ratio, and extreme phase/group velocities (vp, vg) with one-click clipboard copy.",
+      "Inspect the dominant mode, propagating-to-total mode count, and extreme phase and group velocities (vp, vg) with one-click clipboard copy.",
   },
   {
     target: "spectrum-chart",
-    title: "Cutoff Frequency Spectrum",
+    title: "Stage 1 · Cutoff Spectrum",
     description:
-      "Compare every mode's cutoff fc against the dashed operating frequency line—propagating modes sit below f while evanescent modes remain above it.",
+      "See how the dashed operating frequency reference line separates propagating modes (fc < f, green) from evanescent modes (fc ≥ f, slate).",
   },
   {
     target: "search-panel",
-    title: "Custom DSA Search & Filter",
+    title: "Stage 2 · Mode Explorer & Filter Engine",
     description:
-      "Query exact mode names via linear scan (O(N)) or slice cutoff thresholds and intervals using custom Binary Search (O(log N + k)).",
+      "Combine prefix mode search (TE, TM, TE1) with custom Binary Search frequency and range filters, export formula-safe CSVs, or click View Fields on any table row to inspect its fields.",
   },
   {
-    target: "modes-table",
-    title: "Export & Complexity Telemetry",
+    target: "field-visualizer",
+    title: "Stage 3 · 3D & 2D Maxwell Field Visualizer",
     description:
-      "Copy individual mode parameters, export formula-safe CSV reports, print a clean datasheet PDF, and inspect live Merge Sort metrics below.",
+      "Explore Maxwell E/H field distributions in the interactive 3D Block CST View or across 2D XY Cross-Section, XZ Top, and YZ Side slices, toggle vectors or heatmaps, and use the Mode ID guide to count (m, n) lobes.",
+  },
+  {
+    target: "sparam-vswr",
+    title: "Stage 4 · S-Parameters & VSWR Sweep",
+    description:
+      "Analyze frequency-swept S11 and S21 with the dB / Linear scale toggle, adjust waveguide section length L and load presets, and verify matching against the VSWR = 2.0 threshold line.",
+  },
+  {
+    target: "smith-chart",
+    title: "Stage 4 · Interactive Smith Chart",
+    description:
+      "Inspect the swept Γin(f) impedance locus and operating-frequency marker on the custom SVG Smith Chart, and hover along the curve for live normalized impedance z = r + jx readouts.",
   },
 ];
 
@@ -54,15 +67,17 @@ interface TargetRect {
 interface OnboardingTourProps {
   isOpen: boolean;
   onClose: () => void;
+  onBeforeStepTarget?: (target: string) => void;
 }
 
 /**
- * Interactive 5-step spotlight tour with keyboard navigation, focus trapping,
- * viewport-collision fallback, and persistent localStorage completion state.
+ * Interactive 7-step tab-aware spotlight tour with keyboard navigation, focus trapping,
+ * viewport-safe popover placement, and persistent localStorage completion state.
  */
-export function OnboardingTour({ isOpen, onClose }: OnboardingTourProps) {
+export function OnboardingTour({ isOpen, onClose, onBeforeStepTarget }: OnboardingTourProps) {
   const [stepIndex, setStepIndex] = useState(0);
   const [targetRect, setTargetRect] = useState<TargetRect | null>(null);
+  const [popoverHeight, setPopoverHeight] = useState<number>(240);
   const [viewport, setViewport] = useState<{ width: number; height: number }>({
     width: 1200,
     height: 800,
@@ -70,6 +85,7 @@ export function OnboardingTour({ isOpen, onClose }: OnboardingTourProps) {
 
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const wasOpenRef = useRef<boolean>(false);
 
   const safeStepIndex = Math.min(Math.max(stepIndex, 0), TOUR_STEPS.length - 1);
   const currentStep = TOUR_STEPS[safeStepIndex];
@@ -81,6 +97,7 @@ export function OnboardingTour({ isOpen, onClose }: OnboardingTourProps) {
       // Ignore storage errors in restricted contexts.
     }
     setStepIndex(0);
+    setTargetRect(null);
     onClose();
   }, [onClose]);
 
@@ -91,6 +108,13 @@ export function OnboardingTour({ isOpen, onClose }: OnboardingTourProps) {
 
     setViewport({ width: window.innerWidth, height: window.innerHeight });
 
+    if (popoverRef.current) {
+      const measuredHeight = popoverRef.current.getBoundingClientRect().height;
+      if (measuredHeight > 0) {
+        setPopoverHeight(Math.round(measuredHeight));
+      }
+    }
+
     const el = document.querySelector<HTMLElement>(`[data-tour="${currentStep.target}"]`);
     if (!el) {
       setTargetRect(null);
@@ -98,6 +122,11 @@ export function OnboardingTour({ isOpen, onClose }: OnboardingTourProps) {
     }
 
     const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      setTargetRect(null);
+      return;
+    }
+
     setTargetRect({
       top: rect.top,
       left: rect.left,
@@ -106,43 +135,93 @@ export function OnboardingTour({ isOpen, onClose }: OnboardingTourProps) {
     });
   }, [isOpen, currentStep.target]);
 
+  // Capture focus before tour opens and restore cleanly when tour closes.
+  useEffect(() => {
+    if (isOpen && !wasOpenRef.current) {
+      previousFocusRef.current = document.activeElement as HTMLElement | null;
+      wasOpenRef.current = true;
+    } else if (!isOpen && wasOpenRef.current) {
+      wasOpenRef.current = false;
+      const prevEl = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (prevEl && prevEl.isConnected) {
+        window.requestAnimationFrame(() => {
+          prevEl.focus();
+        });
+      }
+    }
+  }, [isOpen]);
+
+  // Switch active tab if needed, wait for DOM render, scroll into view, and measure target.
   useEffect(() => {
     if (!isOpen) {
       return;
     }
 
-    previousFocusRef.current = document.activeElement as HTMLElement | null;
+    onBeforeStepTarget?.(currentStep.target);
 
-    const el = document.querySelector<HTMLElement>(`[data-tour="${currentStep.target}"]`);
-    if (el) {
-      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      el.scrollIntoView({
-        behavior: reducedMotion ? "auto" : "smooth",
-        block: "center",
+    let cancelled = false;
+    let rafId = 0;
+    let settleTimer = 0;
+    let attempts = 0;
+    const maxAttempts = 20;
+
+    const locateAndSpotlight = () => {
+      if (cancelled) {
+        return;
+      }
+
+      const el = document.querySelector<HTMLElement>(`[data-tour="${currentStep.target}"]`);
+      if (!el && attempts < maxAttempts) {
+        attempts += 1;
+        rafId = window.requestAnimationFrame(locateAndSpotlight);
+        return;
+      }
+
+      if (el) {
+        const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        el.scrollIntoView({
+          behavior: reducedMotion ? "auto" : "smooth",
+          block: "center",
+          inline: "nearest",
+        });
+      }
+
+      rafId = window.requestAnimationFrame(() => {
+        if (cancelled) {
+          return;
+        }
+        measureTarget();
+        popoverRef.current?.focus({ preventScroll: true });
       });
-    }
 
-    const rafId = window.requestAnimationFrame(() => {
-      measureTarget();
-      popoverRef.current?.focus();
-    });
-    const settleTimer = window.setTimeout(measureTarget, 220);
+      settleTimer = window.setTimeout(() => {
+        if (!cancelled) {
+          measureTarget();
+        }
+      }, 280);
+    };
+
+    const tickTimer = window.setTimeout(() => {
+      rafId = window.requestAnimationFrame(locateAndSpotlight);
+    }, 16);
 
     window.addEventListener("resize", measureTarget);
     window.addEventListener("scroll", measureTarget, true);
 
     return () => {
+      cancelled = true;
+      window.clearTimeout(tickTimer);
       window.cancelAnimationFrame(rafId);
       window.clearTimeout(settleTimer);
       window.removeEventListener("resize", measureTarget);
       window.removeEventListener("scroll", measureTarget, true);
     };
-  }, [isOpen, currentStep.target, measureTarget]);
+  }, [isOpen, currentStep.target, measureTarget, onBeforeStepTarget]);
 
+  // Keyboard navigation (Escape, ArrowRight, ArrowLeft) & focus trapping inside popover.
   useEffect(() => {
     if (!isOpen) {
-      previousFocusRef.current?.focus?.();
-      previousFocusRef.current = null;
       return;
     }
 
@@ -198,36 +277,61 @@ export function OnboardingTour({ isOpen, onClose }: OnboardingTourProps) {
   }
 
   const isMobile = viewport.width < 640;
-  const popoverWidth = Math.min(360, viewport.width - 24);
-  const estimatedPopoverHeight = 220;
+  const popoverWidth = Math.min(380, viewport.width - 24);
+  const safeHeight = Math.min(popoverHeight, viewport.height - 32);
   const padding = 6;
 
-  let popoverTop = Math.max(16, (viewport.height - estimatedPopoverHeight) / 2);
+  let popoverTop = Math.max(16, (viewport.height - safeHeight) / 2);
   let popoverLeft = Math.max(12, (viewport.width - popoverWidth) / 2);
 
   if (targetRect && !isMobile) {
     const spaceBelow = viewport.height - (targetRect.top + targetRect.height);
     const spaceAbove = targetRect.top;
+    const spaceRight = viewport.width - (targetRect.left + targetRect.width);
+    const spaceLeft = targetRect.left;
 
-    if (spaceBelow >= estimatedPopoverHeight + 20) {
+    if (spaceBelow >= safeHeight + 20) {
       popoverTop = targetRect.top + targetRect.height + 14;
-    } else if (spaceAbove >= estimatedPopoverHeight + 20) {
-      popoverTop = Math.max(16, targetRect.top - estimatedPopoverHeight - 14);
-    } else {
+      popoverLeft = Math.max(
+        16,
+        Math.min(viewport.width - popoverWidth - 16, targetRect.left)
+      );
+    } else if (spaceAbove >= safeHeight + 20) {
+      popoverTop = Math.max(16, targetRect.top - safeHeight - 14);
+      popoverLeft = Math.max(
+        16,
+        Math.min(viewport.width - popoverWidth - 16, targetRect.left)
+      );
+    } else if (spaceRight >= popoverWidth + 24) {
+      popoverLeft = targetRect.left + targetRect.width + 16;
       popoverTop = Math.max(
         16,
-        Math.min(viewport.height - estimatedPopoverHeight - 16, targetRect.top + 16)
+        Math.min(viewport.height - safeHeight - 16, targetRect.top + 12)
       );
+    } else if (spaceLeft >= popoverWidth + 24) {
+      popoverLeft = targetRect.left - popoverWidth - 16;
+      popoverTop = Math.max(
+        16,
+        Math.min(viewport.height - safeHeight - 16, targetRect.top + 12)
+      );
+    } else {
+      popoverTop = Math.max(16, viewport.height - safeHeight - 16);
+      popoverLeft = Math.max(16, (viewport.width - popoverWidth) / 2);
     }
-
-    popoverLeft = Math.max(
-      16,
-      Math.min(viewport.width - popoverWidth - 16, targetRect.left)
-    );
   } else if (isMobile) {
-    popoverTop = Math.max(16, viewport.height - estimatedPopoverHeight - 20);
+    popoverTop = Math.max(16, viewport.height - safeHeight - 16);
     popoverLeft = Math.max(12, (viewport.width - popoverWidth) / 2);
   }
+
+  // Clamp spotlight ring within viewport bounds so tall/wide sections never overflow.
+  const highlightTop = targetRect ? Math.max(4, targetRect.top - padding) : 0;
+  const highlightLeft = targetRect ? Math.max(4, targetRect.left - padding) : 0;
+  const highlightBottom = targetRect
+    ? Math.min(viewport.height - 4, targetRect.top + targetRect.height + padding)
+    : 0;
+  const highlightRight = targetRect
+    ? Math.min(viewport.width - 4, targetRect.left + targetRect.width + padding)
+    : 0;
 
   return (
     <div
@@ -236,7 +340,7 @@ export function OnboardingTour({ isOpen, onClose }: OnboardingTourProps) {
       aria-modal="true"
       aria-labelledby="onboarding-tour-title"
     >
-      {targetRect ? (
+      {targetRect && highlightBottom > highlightTop && highlightRight > highlightLeft ? (
         <div
           aria-hidden="true"
           onClick={markCompletedAndClose}
@@ -245,10 +349,10 @@ export function OnboardingTour({ isOpen, onClose }: OnboardingTourProps) {
           <div
             className="pointer-events-none fixed rounded-lg transition-all duration-150"
             style={{
-              top: Math.max(4, targetRect.top - padding),
-              left: Math.max(4, targetRect.left - padding),
-              width: Math.min(viewport.width - 8, targetRect.width + padding * 2),
-              height: targetRect.height + padding * 2,
+              top: highlightTop,
+              left: highlightLeft,
+              width: highlightRight - highlightLeft,
+              height: highlightBottom - highlightTop,
               boxShadow: "0 0 0 9999px rgba(0, 0, 0, 0.55)",
               border: "2px solid var(--accent)",
             }}
@@ -271,7 +375,7 @@ export function OnboardingTour({ isOpen, onClose }: OnboardingTourProps) {
           left: `${popoverLeft}px`,
           width: `${popoverWidth}px`,
         }}
-        className="fixed z-10 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 shadow-2xl focus:outline-none"
+        className="fixed z-10 max-h-[calc(100vh-32px)] overflow-y-auto rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 shadow-2xl focus:outline-none"
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">

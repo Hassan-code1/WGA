@@ -1,10 +1,11 @@
 "use client";
 
 import { Filter, RotateCcw, Search, X } from "lucide-react";
-import { useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import {
   filterModesPipeline,
   type ModeFilterCriteria,
+  type ModeFilterOutput,
 } from "@/lib/waveguide/filtering";
 import type { ModeRecord } from "@/lib/waveguide/types";
 
@@ -17,10 +18,10 @@ interface SearchFilterPanelProps {
 }
 
 /**
- * Live client-side Task D search & cutoff filter controls powered directly
+ * Live client-side mode search & cutoff filter controls powered directly
  * by custom linear search and binary search routines in lib/waveguide/algorithms.ts.
  */
-export function SearchFilterPanel({
+export const SearchFilterPanel = memo(function SearchFilterPanel({
   modes,
   matchedCount,
   onFilteredModesChange,
@@ -29,6 +30,11 @@ export function SearchFilterPanel({
   const [belowFreq, setBelowFreq] = useState<string>("");
   const [rangeLow, setRangeLow] = useState<string>("");
   const [rangeHigh, setRangeHigh] = useState<string>("");
+  const lastComputedRef = useRef<{
+    modes: readonly ModeRecord[];
+    criteria: ModeFilterCriteria;
+    output: ModeFilterOutput;
+  } | null>(null);
 
   function updateFilters(next: ModeFilterCriteria) {
     setModeQuery(next.modeQuery);
@@ -36,8 +42,9 @@ export function SearchFilterPanel({
     setRangeLow(next.rangeLow);
     setRangeHigh(next.rangeHigh);
 
-    const { filtered } = filterModesPipeline(modes, next);
-    onFilteredModesChange(filtered);
+    const output = filterModesPipeline(modes, next);
+    lastComputedRef.current = { modes, criteria: next, output };
+    onFilteredModesChange(output.filtered);
   }
 
   function handleResetAll() {
@@ -49,8 +56,20 @@ export function SearchFilterPanel({
     });
   }
 
-  const { isRangeInvalid, isBelowActive, isRangeActive, isModeActive } =
-    filterModesPipeline(modes, { modeQuery, belowFreq, rangeLow, rangeHigh });
+  const { isRangeInvalid, isBelowActive, isRangeActive, isModeActive } = useMemo(() => {
+    const cached = lastComputedRef.current;
+    if (
+      cached &&
+      cached.modes === modes &&
+      cached.criteria.modeQuery === modeQuery &&
+      cached.criteria.belowFreq === belowFreq &&
+      cached.criteria.rangeLow === rangeLow &&
+      cached.criteria.rangeHigh === rangeHigh
+    ) {
+      return cached.output;
+    }
+    return filterModesPipeline(modes, { modeQuery, belowFreq, rangeLow, rangeHigh });
+  }, [modes, modeQuery, belowFreq, rangeLow, rangeHigh]);
 
   const hasAnyInput =
     modeQuery.trim() !== "" ||
@@ -305,4 +324,4 @@ export function SearchFilterPanel({
       </div>
     </section>
   );
-}
+});

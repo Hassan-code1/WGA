@@ -7,20 +7,66 @@ const ibmPlexSans = IBM_Plex_Sans({
   variable: "--font-ibm-plex-sans",
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
+  display: "swap",
 });
 
 const jetbrainsMono = JetBrains_Mono({
   variable: "--font-jetbrains-mono",
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
+  display: "swap",
 });
 
-const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('waveguide_theme_v1');var d=t==='dark'||(t!=='light'&&window.matchMedia('(prefers-color-scheme: dark)').matches);var r=document.documentElement;if(d){r.classList.add('dark');r.style.colorScheme='dark';}else{r.classList.remove('dark');r.style.colorScheme='light';}}catch(e){}})();`;
+const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('waveguide_theme_v1');var d=t==='dark';var r=document.documentElement;if(d){r.classList.add('dark');r.style.colorScheme='dark';}else{r.classList.remove('dark');r.style.colorScheme='light';}}catch(e){}})();`;
+
+const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://wvmodule.vercel.app";
 
 export const metadata: Metadata = {
-  title: "Rectangular Waveguide Propagation Analyzer | ECT 307",
+  metadataBase: new URL(siteUrl),
+  title: "wvmodule — Rectangular Waveguide Propagation & RF Lab",
   description:
-    "Precision RF/microwave mode generator, custom Merge Sort cutoff analyzer, and propagation calculator for air-filled rectangular waveguides.",
+    "Standalone RF and microwave engineering workbench for air-filled rectangular waveguides: modal cutoff solver, custom Merge Sort & Binary Search filter engine, interactive 3D/2D Maxwell E/H field visualizer, and 2-port S-Parameter, VSWR, and Smith Chart RF Lab.",
+  keywords: [
+    "wvmodule",
+    "rectangular waveguide",
+    "RF engineering",
+    "microwave lab",
+    "TE TM modes",
+    "cutoff frequency",
+    "Smith chart",
+    "S-parameters",
+    "VSWR",
+    "Maxwell field visualizer",
+    "WR-90",
+  ],
+  authors: [{ name: "Hassan Khan", url: "https://github.com/Hassan-code1" }],
+  icons: {
+    icon: [
+      { url: "/logoWvmodule.svg", type: "image/svg+xml" },
+    ],
+    shortcut: "/logoWvmodule.svg",
+  },
+  openGraph: {
+    type: "website",
+    url: siteUrl,
+    siteName: "wvmodule",
+    title: "wvmodule — Rectangular Waveguide Propagation & RF Lab",
+    description:
+      "Precision RF/microwave mode solver, custom Merge Sort & Binary Search filter engine, 3D/2D Maxwell E/H field visualizer, and S-Parameter / VSWR / Smith Chart RF Lab.",
+    images: [
+      {
+        url: "/logoWvmodule.svg",
+        alt: "wvmodule — Rectangular Waveguide Propagation & RF Lab",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary",
+    title: "wvmodule — Rectangular Waveguide Propagation & RF Lab",
+    description:
+      "Precision RF/microwave mode solver, 3D/2D Maxwell E/H field visualizer, and S-Parameter / VSWR / Smith Chart RF Lab.",
+    images: ["/logoWvmodule.svg"],
+  },
 };
 
 export default function RootLayout({

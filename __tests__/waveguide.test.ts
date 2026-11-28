@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { POST } from "@/app/api/analyze/route";
+import { DELETE, GET, POST } from "@/app/api/analyze/route";
 import { filterModesPipeline } from "@/lib/waveguide/filtering";
 import { buildModesCsv, sanitizeCsvCell } from "@/lib/waveguide/csv";
 import {
@@ -15,7 +15,23 @@ import {
 import { analyzeWaveguide } from "@/lib/waveguide/analyzer";
 import { C_LIGHT, ETA_0, WAVEGUIDE_PRESETS } from "@/lib/waveguide/constants";
 import { calculateCutoffFrequencyGHz, generateModes } from "@/lib/waveguide/physics";
+import {
+  createWaveguide3DContext,
+  cstJetColor,
+  evaluateModeFieldPoint,
+  evaluateWaveguide3DPoint,
+  sampleXYCrossSection,
+  sampleXZTopView,
+  sampleYZSideView,
+} from "@/lib/waveguide/fields";
 import type { AnalysisResult, ModeRecord } from "@/lib/waveguide/types";
+import { computeSingleModeBandwidth } from "@/lib/waveguide/workflow";
+import {
+  complex,
+  computeRfNetworkSweep,
+  evaluateRfNetworkPoint,
+  resolveDefaultZ0,
+} from "@/lib/waveguide/rfNetwork";
 
 describe("Physics & Benchmark Presets", () => {
   it("matches the WR-90 X-Band benchmark (a=22.86, b=10.16, f=10, m_max=2, n_max=2)", () => {
@@ -468,16 +484,37 @@ describe("POST /api/analyze Route Handler", () => {
     expect(malformedRes.status).toBe(400);
   });
 
-  it("rejects unsupported Content-Type and oversized payloads", async () => {
+  it("rejects unsupported Content-Type and oversized payloads (> 4096 bytes)", async () => {
     const xmlRes = await POST(makeJsonRequest("<xml/>", "application/xml"));
     expect(xmlRes.status).toBe(415);
+
+    const textRes = await POST(
+      makeJsonRequest(
+        JSON.stringify({ a_mm: 22.86, b_mm: 10.16, f_GHz: 10, m_max: 2, n_max: 2 }),
+        "text/plain"
+      )
+    );
+    expect(textRes.status).toBe(415);
+
+    // Payload of 4097 bytes (just over the 4096-byte cap) must return 413
+    const base = '{"padding":"';
+    const suffix = '"}';
+    const fillLen = 4097 - base.length - suffix.length;
+    const justOverLimit = `${base}${"x".repeat(fillLen)}${suffix}`;
+    expect(Buffer.byteLength(justOverLimit, "utf8")).toBe(4097);
+
+    const justOverRes = await POST(makeJsonRequest(justOverLimit));
+    expect(justOverRes.status).toBe(413);
+    const justOverJson = (await justOverRes.json()) as { error: string; stack?: unknown };
+    expect(justOverJson.error).toBe("Request body exceeds maximum allowed size");
+    expect(justOverJson.stack).toBeUndefined();
 
     const oversized = JSON.stringify({ padding: "x".repeat(20_000) });
     const oversizedRes = await POST(makeJsonRequest(oversized));
     expect(oversizedRes.status).toBe(413);
   });
 
-  it("handles missing Content-Type, spoofed Content-Type, 1e309 Infinity, and extreme tiny dimensions cleanly", async () => {
+  it("handles missing Content-Type, spoofed Content-Type, 1e309 Infinity, non-object JSON, and extreme tiny dimensions cleanly", async () => {
     const validBody = JSON.stringify({
       a_mm: 22.86,
       b_mm: 10.16,
@@ -486,25 +523,43 @@ describe("POST /api/analyze Route Handler", () => {
       n_max: 2,
     });
 
-    // Missing Content-Type with valid JSON should parse cleanly
-    const noCtValid = await POST(
+    // Missing explicit Content-Type (defaults to text/plain or null) must be rejected with 415
+    const noCtWithBody = await POST(
       new Request("http://localhost:3000/api/analyze", {
         method: "POST",
         body: validBody,
       })
     );
-    expect(noCtValid.status).toBe(200);
+    expect(noCtWithBody.status).toBe(415);
 
-    // Missing Content-Type with empty/malformed body should return 400 without leaking internals
     const noCtEmpty = await POST(
       new Request("http://localhost:3000/api/analyze", {
         method: "POST",
       })
     );
-    expect(noCtEmpty.status).toBe(400);
-    const noCtEmptyJson = (await noCtEmpty.json()) as { error: string; stack?: unknown };
-    expect(noCtEmptyJson.error).toBe("Invalid JSON payload");
-    expect(noCtEmptyJson.stack).toBeUndefined();
+    expect(noCtEmpty.status).toBe(415);
+
+    // application/json with charset parameter must be accepted
+    const jsonWithCharset = await POST(
+      makeJsonRequest(validBody, "application/json; charset=utf-8")
+    );
+    expect(jsonWithCharset.status).toBe(200);
+
+    // Empty body with application/json Content-Type must return 400 without leaking internals
+    const emptyJsonBody = await POST(makeJsonRequest(""));
+    expect(emptyJsonBody.status).toBe(400);
+    const emptyJsonPayload = (await emptyJsonBody.json()) as {
+      error: string;
+      stack?: unknown;
+    };
+    expect(emptyJsonPayload.error).toBe("Invalid JSON payload");
+    expect(emptyJsonPayload.stack).toBeUndefined();
+
+    // Non-object JSON payloads (null, array) must return 400 cleanly
+    const arrayRes = await POST(makeJsonRequest("[1,2,3]"));
+    expect(arrayRes.status).toBe(400);
+    const nullRes = await POST(makeJsonRequest("null"));
+    expect(nullRes.status).toBe(400);
 
     // Spoofed Content-Type should be rejected with 415
     const spoofedCt = await POST(makeJsonRequest(validBody, "application/json-evil"));
@@ -529,6 +584,59 @@ describe("POST /api/analyze Route Handler", () => {
       )
     );
     expect(tinyDimRes.status).toBe(400);
+  });
+
+  it("enforces per-IP sliding-window rate limit (429 with Retry-After) and rejects non-POST methods (405)", async () => {
+    const getRes = await GET();
+    expect(getRes.status).toBe(405);
+    expect(getRes.headers.get("Allow")).toBe("POST");
+    const getJson = (await getRes.json()) as { error: string };
+    expect(getJson.error).toBe("Method not allowed");
+
+    const deleteRes = await DELETE();
+    expect(deleteRes.status).toBe(405);
+    expect(deleteRes.headers.get("Allow")).toBe("POST");
+
+    const validBody = JSON.stringify({
+      a_mm: 22.86,
+      b_mm: 10.16,
+      f_GHz: 10,
+      m_max: 1,
+      n_max: 1,
+    });
+    const testIp = "198.51.100.77";
+
+    for (let i = 0; i < 60; i++) {
+      const res = await POST(
+        new Request("http://localhost:3000/api/analyze", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-forwarded-for": `${testIp}, 10.0.0.1`,
+          },
+          body: validBody,
+        })
+      );
+      expect(res.status).toBe(200);
+    }
+
+    const limitedRes = await POST(
+      new Request("http://localhost:3000/api/analyze", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-forwarded-for": testIp,
+        },
+        body: validBody,
+      })
+    );
+    expect(limitedRes.status).toBe(429);
+    const retryAfter = Number(limitedRes.headers.get("Retry-After"));
+    expect(Number.isFinite(retryAfter)).toBe(true);
+    expect(retryAfter).toBeGreaterThanOrEqual(1);
+    const limitedJson = (await limitedRes.json()) as { error: string; stack?: unknown };
+    expect(limitedJson.error).toContain("Too many requests");
+    expect(limitedJson.stack).toBeUndefined();
   });
 });
 
@@ -644,5 +752,362 @@ describe("Edge Cases & CSV Hardening Regressions", () => {
     );
     expect(lines[1]).toContain('"1","TE10","TE"');
     expect(lines[lines.length - 1]).toContain('"—"');
+  });
+
+  it("computes single-mode bandwidth [fc1, fc2] and operating regime accurately", () => {
+    const wr90Single = analyzeWaveguide({
+      a_mm: 22.86,
+      b_mm: 10.16,
+      f_GHz: 10,
+      m_max: 2,
+      n_max: 2,
+    });
+    const bwSingle = computeSingleModeBandwidth(wr90Single.modes, 10);
+    expect(bwSingle.fc1).toBeCloseTo(6.5571, 3);
+    expect(bwSingle.fc2).toBeCloseTo(13.1141, 3);
+    expect(bwSingle.bandwidthGHz).toBeCloseTo(6.5571, 3);
+    expect(bwSingle.regime).toBe("single-mode");
+
+    const bwBelow = computeSingleModeBandwidth(wr90Single.modes, 5);
+    expect(bwBelow.regime).toBe("below-cutoff");
+
+    const bwOvermoded = computeSingleModeBandwidth(wr90Single.modes, 15);
+    expect(bwOvermoded.regime).toBe("overmoded");
+
+    const squareGuide = analyzeWaveguide({
+      a_mm: 20,
+      b_mm: 20,
+      f_GHz: 10,
+      m_max: 2,
+      n_max: 2,
+    });
+    const bwSquare = computeSingleModeBandwidth(squareGuide.modes, 10);
+    expect(bwSquare.bandwidthGHz).toBe(0);
+    expect(bwSquare.regime).toBe("degenerate-dominant");
+  });
+});
+
+describe("Analytical Waveguide Field Engine", () => {
+  it("satisfies metallic wall boundary conditions (tangential E = 0 within 1e-9) for TE10 and TM11", () => {
+    const a_m = 0.02286;
+    const b_m = 0.01016;
+    const sampleFractions = [0, 0.25, 0.5, 0.75, 1];
+    const phi_rad = Math.PI / 2;
+
+    for (const mode of [
+      { type: "TE" as const, m: 1, n: 0 },
+      { type: "TM" as const, m: 1, n: 1 },
+    ]) {
+      // Ex must vanish on bottom (y = 0) and top (y = b) walls
+      for (const fx of sampleFractions) {
+        const x_m = fx * a_m;
+        const bottom = evaluateModeFieldPoint({
+          ...mode,
+          a_m,
+          b_m,
+          x_m,
+          y_m: 0,
+          phi_rad,
+        });
+        const top = evaluateModeFieldPoint({
+          ...mode,
+          a_m,
+          b_m,
+          x_m,
+          y_m: b_m,
+          phi_rad,
+        });
+        expect(Math.abs(bottom.Ex)).toBeLessThan(1e-9);
+        expect(Math.abs(top.Ex)).toBeLessThan(1e-9);
+      }
+
+      // Ey must vanish on left (x = 0) and right (x = a) walls
+      for (const fy of sampleFractions) {
+        const y_m = fy * b_m;
+        const left = evaluateModeFieldPoint({
+          ...mode,
+          a_m,
+          b_m,
+          x_m: 0,
+          y_m,
+          phi_rad,
+        });
+        const right = evaluateModeFieldPoint({
+          ...mode,
+          a_m,
+          b_m,
+          x_m: a_m,
+          y_m,
+          phi_rad,
+        });
+        expect(Math.abs(left.Ey)).toBeLessThan(1e-9);
+        expect(Math.abs(right.Ey)).toBeLessThan(1e-9);
+      }
+    }
+
+    // TE10 has Ez === 0 everywhere; TM11 has Hz === 0 everywhere
+    const teCenter = evaluateModeFieldPoint({
+      type: "TE",
+      m: 1,
+      n: 0,
+      a_m,
+      b_m,
+      x_m: a_m / 2,
+      y_m: b_m / 2,
+      phi_rad: 0.4,
+    });
+    expect(teCenter.Ez).toBe(0);
+    expect(Math.abs(teCenter.Ey)).toBeGreaterThan(0);
+
+    const tmCenter = evaluateModeFieldPoint({
+      type: "TM",
+      m: 1,
+      n: 1,
+      a_m,
+      b_m,
+      x_m: a_m / 2,
+      y_m: b_m / 2,
+      phi_rad: 0.4,
+    });
+    expect(tmCenter.Hz).toBe(0);
+    expect(Math.abs(tmCenter.Ez)).toBeGreaterThan(0);
+  });
+
+  it("generates XY, XZ, and YZ field grids for propagating and evanescent modes", () => {
+    const analysis = analyzeWaveguide({
+      a_mm: 22.86,
+      b_mm: 10.16,
+      f_GHz: 10,
+      m_max: 2,
+      n_max: 2,
+    });
+
+    const te10 = analysis.modes.find((m) => m.id === "TE10")!;
+    const tm11 = analysis.modes.find((m) => m.id === "TM11")!;
+
+    const xyProp = sampleXYCrossSection(te10, 22.86, 10.16, 10);
+    expect(xyProp.isEvanescent).toBe(false);
+    expect(xyProp.lambdaG_m).toBeGreaterThan(0);
+    expect(xyProp.samples).toHaveLength(xyProp.cols * xyProp.rows);
+    expect(xyProp.samples.some((s) => s.eVec.mag > 0.5)).toBe(true);
+
+    const xzProp = sampleXZTopView(te10, 22.86, 10.16, 10);
+    expect(xzProp.plane).toBe("xz");
+    expect(xzProp.samples.some((s) => Math.abs(s.hVec.u) > 0.1)).toBe(true);
+
+    const yzProp = sampleYZSideView(te10, 22.86, 10.16, 10);
+    expect(yzProp.plane).toBe("yz");
+    expect(yzProp.samples.some((s) => Math.abs(s.eVec.v) > 0.1)).toBe(true);
+
+    const xyEvan = sampleXYCrossSection(tm11, 22.86, 10.16, 10);
+    expect(xyEvan.isEvanescent).toBe(true);
+    expect(xyEvan.lambdaG_m).toBeNull();
+    expect(xyEvan.alpha_Npm).toBeGreaterThan(0);
+    expect(xyEvan.samples.some((s) => s.eVec.mag > 0.5)).toBe(true);
+  });
+
+  it("maps CST Rainbow (Jet) colormap stops and supports phaseRad traveling-wave shifts", () => {
+    expect(cstJetColor(-0.5)).toBe("#0000CC");
+    expect(cstJetColor(0)).toBe("#0000CC");
+    expect(cstJetColor(0.25)).toBe("#00CCFF");
+    expect(cstJetColor(0.5)).toBe("#00E64D");
+    expect(cstJetColor(0.75)).toBe("#FFE600");
+    expect(cstJetColor(1)).toBe("#FF1A1A");
+    expect(cstJetColor(1.5)).toBe("#FF1A1A");
+    expect(cstJetColor(Number.NaN)).toBe("#0000CC");
+
+    // Verify phaseRad shifts cos(beta*z - phaseRad) / sin(beta*z - phaseRad)
+    const analysis = analyzeWaveguide({
+      a_mm: 22.86,
+      b_mm: 10.16,
+      f_GHz: 10,
+      m_max: 2,
+      n_max: 2,
+    });
+    const te10 = analysis.modes.find((m) => m.id === "TE10")!;
+    const ctx3d = createWaveguide3DContext(te10, 22.86, 10.16, 10);
+    expect(ctx3d.isEvanescent).toBe(false);
+    expect(ctx3d.lambdaG_m).not.toBeNull();
+    expect(ctx3d.length_m).toBeCloseTo(2 * ctx3d.lambdaG_m!, 6);
+
+    // At z = 0, center x = a/2, y = b/2: phaseRad = 0 -> sin(0) = 0 -> eNorm = 0; phaseRad = pi/2 -> eNorm = 1
+    const atPhaseZero = evaluateWaveguide3DPoint(ctx3d, ctx3d.a_m / 2, ctx3d.b_m / 2, 0, 0);
+    const atPhaseQuarter = evaluateWaveguide3DPoint(
+      ctx3d,
+      ctx3d.a_m / 2,
+      ctx3d.b_m / 2,
+      0,
+      Math.PI / 2
+    );
+    expect(atPhaseZero.eNorm).toBeCloseTo(0, 6);
+    expect(atPhaseQuarter.eNorm).toBeCloseTo(1, 3);
+  });
+});
+
+describe("Analytical RF Network Engine", () => {
+  it("satisfies lossless passivity (|S11|^2 + |S21|^2 ≈ 1) across TE and TM sweeps", () => {
+    const analysis = analyzeWaveguide({
+      a_mm: 22.86,
+      b_mm: 10.16,
+      f_GHz: 20,
+      m_max: 2,
+      n_max: 2,
+    });
+    const te10 = analysis.modes.find((m) => m.id === "TE10")!;
+    const tm11 = analysis.modes.find((m) => m.id === "TM11")!;
+
+    for (const mode of [te10, tm11]) {
+      const z0 = resolveDefaultZ0(mode);
+      const sweep = computeRfNetworkSweep({
+        mode,
+        a_mm: 22.86,
+        b_mm: 10.16,
+        operatingFreqGHz: 20,
+        length_mm: 50,
+        z0_ohm: z0,
+        zL: complex(z0, 0),
+      });
+
+      expect(sweep.points).toHaveLength(120);
+      expect(sweep.points.some((p) => p.isOperatingFreq && p.f_GHz === 20)).toBe(true);
+
+      for (const pt of sweep.points) {
+        const powerSum = pt.s11Mag * pt.s11Mag + pt.s21Mag * pt.s21Mag;
+        expect(powerSum).toBeCloseTo(1, 6);
+        expect(Number.isFinite(pt.s11Db)).toBe(true);
+        expect(Number.isFinite(pt.s21Db)).toBe(true);
+        expect(Number.isFinite(pt.vswr)).toBe(true);
+      }
+
+      // Check with mismatched port impedance Z0 = 50 Ohms as well
+      const unmatchedSweep = computeRfNetworkSweep({
+        mode,
+        a_mm: 22.86,
+        b_mm: 10.16,
+        operatingFreqGHz: 20,
+        length_mm: 50,
+        z0_ohm: 50,
+        zL: complex(100, 40),
+      });
+      for (const pt of unmatchedSweep.points) {
+        if (pt.isPropagating) {
+          const powerSum = pt.s11Mag * pt.s11Mag + pt.s21Mag * pt.s21Mag;
+          expect(powerSum).toBeCloseTo(1, 6);
+        }
+      }
+    }
+  });
+
+  it("yields |Gamma_in| ≈ 0 and VSWR ≈ 1 when matched (Z_L = Z0 = Zw above cutoff)", () => {
+    const analysis = analyzeWaveguide({
+      a_mm: 22.86,
+      b_mm: 10.16,
+      f_GHz: 10,
+      m_max: 2,
+      n_max: 2,
+    });
+    const te10 = analysis.dominantMode!;
+    const z0 = resolveDefaultZ0(te10);
+
+    const sweep = computeRfNetworkSweep({
+      mode: te10,
+      a_mm: 22.86,
+      b_mm: 10.16,
+      operatingFreqGHz: 10,
+      length_mm: 50,
+      z0_ohm: z0,
+      zL: complex(z0, 0),
+    });
+
+    expect(sweep.operatingPoint.isPropagating).toBe(true);
+    expect(sweep.operatingPoint.gammaMag).toBeCloseTo(0, 9);
+    expect(sweep.operatingPoint.vswr).toBeCloseTo(1, 9);
+    expect(sweep.operatingPoint.s11Mag).toBeCloseTo(0, 9);
+    expect(sweep.operatingPoint.s21Mag).toBeCloseTo(1, 9);
+
+    // 2:1 resistive mismatch Z_L = 2 * Z0 yields VSWR = 2.0 above cutoff when Zw = Z0
+    const mismatchSweep = computeRfNetworkSweep({
+      mode: te10,
+      a_mm: 22.86,
+      b_mm: 10.16,
+      operatingFreqGHz: 10,
+      length_mm: 50,
+      z0_ohm: z0,
+      zL: complex(2 * z0, 0),
+    });
+    expect(mismatchSweep.operatingPoint.gammaMag).toBeCloseTo(1 / 3, 6);
+    expect(mismatchSweep.operatingPoint.vswr).toBeCloseTo(2, 6);
+  });
+
+  it("exhibits exponential |S21| decay below cutoff, VSWR >= 1, and finite cutoff boundary", () => {
+    const fc_GHz = calculateCutoffFrequencyGHz(0.02286, 0.01016, 1, 0);
+    const fBelow = 0.7 * fc_GHz;
+
+    const ptShort = evaluateRfNetworkPoint({
+      modeType: "TE",
+      fc_GHz,
+      f_GHz: fBelow,
+      length_m: 0.02,
+      z0_ohm: 500,
+      zL: complex(500, 0),
+    });
+    const ptMedium = evaluateRfNetworkPoint({
+      modeType: "TE",
+      fc_GHz,
+      f_GHz: fBelow,
+      length_m: 0.05,
+      z0_ohm: 500,
+      zL: complex(500, 0),
+    });
+    const ptLong = evaluateRfNetworkPoint({
+      modeType: "TE",
+      fc_GHz,
+      f_GHz: fBelow,
+      length_m: 0.1,
+      z0_ohm: 500,
+      zL: complex(500, 0),
+    });
+
+    expect(ptShort.isPropagating).toBe(false);
+    expect(ptShort.s21Mag).toBeGreaterThan(ptMedium.s21Mag);
+    expect(ptMedium.s21Mag).toBeGreaterThan(ptLong.s21Mag);
+    expect(ptShort.vswr).toBeGreaterThanOrEqual(1);
+    expect(ptMedium.vswr).toBeGreaterThanOrEqual(1);
+    expect(ptLong.vswr).toBeGreaterThanOrEqual(1);
+
+    // Exact cutoff f === fc and extreme evanescent length must remain finite
+    const atCutoffTE = evaluateRfNetworkPoint({
+      modeType: "TE",
+      fc_GHz,
+      f_GHz: fc_GHz,
+      length_m: 0.05,
+      z0_ohm: 376.73,
+      zL: complex(376.73, 0),
+    });
+    const atCutoffTM = evaluateRfNetworkPoint({
+      modeType: "TM",
+      fc_GHz,
+      f_GHz: fc_GHz,
+      length_m: 0.05,
+      z0_ohm: 376.73,
+      zL: complex(376.73, 0),
+    });
+    const extremeLong = evaluateRfNetworkPoint({
+      modeType: "TE",
+      fc_GHz,
+      f_GHz: 0.5 * fc_GHz,
+      length_m: 5.0,
+      z0_ohm: 376.73,
+      zL: complex(376.73, 0),
+    });
+
+    for (const pt of [atCutoffTE, atCutoffTM, extremeLong]) {
+      expect(Number.isFinite(pt.s11Mag)).toBe(true);
+      expect(Number.isFinite(pt.s21Mag)).toBe(true);
+      expect(Number.isFinite(pt.s11Db)).toBe(true);
+      expect(Number.isFinite(pt.s21Db)).toBe(true);
+      expect(Number.isFinite(pt.vswr)).toBe(true);
+      expect(pt.vswr).toBeGreaterThanOrEqual(1);
+    }
   });
 });

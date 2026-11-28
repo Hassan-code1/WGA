@@ -1,7 +1,7 @@
 "use client";
 
 import { Activity, ArrowDown, ArrowUp, Check, Copy, Radio, RotateCcw } from "lucide-react";
-import { useState } from "react";
+import { memo, useState } from "react";
 import type { AnalysisResult } from "@/lib/waveguide/types";
 
 interface SummaryCardsProps {
@@ -17,7 +17,10 @@ function formatSci(value: number | null): string {
 }
 
 /** Four RF instrument KPI cards with subtle left-border accent strips and copy feedback. */
-export function SummaryCards({ result, onLoadDefaultPreset }: SummaryCardsProps) {
+export const SummaryCards = memo(function SummaryCards({
+  result,
+  onLoadDefaultPreset,
+}: SummaryCardsProps) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const dominant = result.dominantMode;
@@ -234,4 +237,4 @@ export function SummaryCards({ result, onLoadDefaultPreset }: SummaryCardsProps)
       </article>
     </section>
   );
-}
+});
