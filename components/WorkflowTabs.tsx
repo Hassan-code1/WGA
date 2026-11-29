@@ -51,7 +51,7 @@ export function WorkflowTabs({ activeStep, onSelectStep }: WorkflowTabsProps) {
       <div
         role="tablist"
         aria-label="Analysis Workflow Stages"
-        className="grid grid-cols-1 gap-1.5 rounded-md border border-[var(--border-crisp)] bg-[var(--toolbar-bg)] p-1 sm:grid-cols-2 xl:grid-cols-4"
+        className="grid grid-cols-1 gap-1.5 rounded-md border border-[var(--border-crisp)] bg-[var(--toolbar-bg)] p-1 sm:grid-cols-2 lg:grid-cols-4"
       >
         {WORKFLOW_STEPS.map((step, index) => {
           const isSelected = activeStep === step.id;

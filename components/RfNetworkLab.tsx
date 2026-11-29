@@ -3,6 +3,7 @@
 import { Activity, Compass, Gauge, Sliders } from "lucide-react";
 import dynamic from "next/dynamic";
 import { memo, useMemo, useState, useSyncExternalStore } from "react";
+import { RfTerm } from "@/components/RfTerm";
 import {
   CartesianGrid,
   Line,
@@ -344,14 +345,16 @@ export const RfNetworkLab = memo(function RfNetworkLab({
                   color: op.isPropagating ? "var(--prop-text)" : "var(--warn)",
                 }}
               >
-                {activeMode.id} · {op.isPropagating ? "Propagating" : "Evanescent"} @{" "}
+                {activeMode.id} ·{" "}
+                <RfTerm term={op.isPropagating ? "Propagating" : "Evanescent"} /> @{" "}
                 {result.input.f_GHz} GHz
               </span>
             </div>
             <p className="text-xs text-[var(--text-secondary)]">
-              Lossless ABCD two-port S-Parameters, standing-wave ratio &amp; Smith Chart over [
-              {(0.5 * sweep.fc_GHz).toFixed(2)}, {(2.0 * sweep.fc_GHz).toFixed(2)}] GHz (fc ={" "}
-              {sweep.fc_GHz.toFixed(3)} GHz)
+              Lossless ABCD two-port <RfTerm term="S11">S-Parameters</RfTerm>,{" "}
+              <RfTerm term="VSWR">standing-wave ratio</RfTerm> &amp; Smith Chart over [
+              {(0.5 * sweep.fc_GHz).toFixed(2)}, {(2.0 * sweep.fc_GHz).toFixed(2)}] GHz (
+              <RfTerm term="fc" /> = {sweep.fc_GHz.toFixed(3)} GHz)
             </p>
           </div>
         </div>
@@ -422,7 +425,7 @@ export const RfNetworkLab = memo(function RfNetworkLab({
             ))}
           </select>
           <p className="font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
-            fc = {sweep.fc_GHz.toFixed(4)} GHz
+            <RfTerm term="fc" /> = {sweep.fc_GHz.toFixed(4)} GHz
           </p>
         </div>
 
@@ -433,7 +436,7 @@ export const RfNetworkLab = memo(function RfNetworkLab({
               htmlFor="rf-length-input"
               className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]"
             >
-              Section Length L (mm)
+              Section Length <RfTerm term="L" /> (mm)
             </label>
             <input
               id="rf-length-input"
@@ -472,7 +475,7 @@ export const RfNetworkLab = memo(function RfNetworkLab({
         <div className="space-y-1.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-              Port Reference Z₀
+              Port Reference <RfTerm term="Z0">Z₀</RfTerm>
             </span>
             <div className="inline-flex rounded border border-[var(--border-crisp)] bg-[var(--bg-surface)] p-0.5">
               <button
@@ -543,7 +546,11 @@ export const RfNetworkLab = memo(function RfNetworkLab({
             {z0Mode === "auto"
               ? isAutoMatchedToMode
                 ? `Matched to ${activeMode.id} wave impedance at f`
-                : "η₀ fallback (mode evanescent at f)"
+                : (
+                  <>
+                    <RfTerm term="η0">η₀</RfTerm> fallback (mode evanescent at f)
+                  </>
+                )
               : "User-defined port reference (50–1000 Ω)"}
           </p>
         </div>
@@ -551,7 +558,7 @@ export const RfNetworkLab = memo(function RfNetworkLab({
         {/* 4. Load Impedance Z_L = R_L + j X_L */}
         <div className="space-y-1.5">
           <span className="block text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-            Load Termination Z_L (Ω)
+            Load Termination <RfTerm term="ZL">Z_L</RfTerm> (Ω)
           </span>
           <div className="flex flex-wrap gap-1">
             {(
@@ -642,7 +649,7 @@ export const RfNetworkLab = memo(function RfNetworkLab({
                     className="h-0.5 w-3.5"
                     style={{ backgroundColor: palette.s11 }}
                   />
-                  S₁₁:{" "}
+                  <RfTerm term="S11">S₁₁</RfTerm>:{" "}
                   <strong className="text-[var(--text-primary)]">
                     {scale === "db"
                       ? `${op.s11Db.toFixed(2)} dB`
@@ -654,7 +661,7 @@ export const RfNetworkLab = memo(function RfNetworkLab({
                     className="h-0.5 w-3.5"
                     style={{ backgroundColor: palette.s21 }}
                   />
-                  S₂₁:{" "}
+                  <RfTerm term="S21">S₂₁</RfTerm>:{" "}
                   <strong className="text-[var(--text-primary)]">
                     {scale === "db"
                       ? `${op.s21Db.toFixed(2)} dB`
@@ -664,7 +671,7 @@ export const RfNetworkLab = memo(function RfNetworkLab({
               </div>
             </div>
 
-            <div className="h-[260px] w-full">
+            <div className="h-[260px] xl:h-[290px] 2xl:h-[320px] w-full">
               {!mounted ? (
                 <div className="skeleton-shimmer flex h-full w-full items-center justify-center rounded-md border border-[var(--border-crisp)] font-mono text-xs text-[var(--text-secondary)]">
                   Initializing S-parameter sweep...
@@ -758,7 +765,7 @@ export const RfNetworkLab = memo(function RfNetworkLab({
               <div className="flex items-center gap-2">
                 <Gauge className="h-4 w-4 text-[var(--accent)]" />
                 <h3 className="text-xs font-semibold uppercase tracking-[0.07em] text-[var(--text-primary)]">
-                  Input VSWR vs. Frequency
+                  Input <RfTerm term="VSWR" /> vs. Frequency
                 </h3>
               </div>
               <span
@@ -769,12 +776,14 @@ export const RfNetworkLab = memo(function RfNetworkLab({
                   color: isVswrPass ? "var(--prop-text)" : "var(--warn)",
                 }}
               >
-                <span>VSWR @ {result.input.f_GHz} GHz =</span>
+                <span>
+                  <RfTerm term="VSWR" /> @ {result.input.f_GHz} GHz =
+                </span>
                 <span>{formatOperatingVswr(op)}</span>
               </span>
             </div>
 
-            <div className="h-[240px] w-full">
+            <div className="h-[240px] xl:h-[270px] 2xl:h-[300px] w-full">
               {!mounted ? (
                 <div className="skeleton-shimmer flex h-full w-full items-center justify-center rounded-md border border-[var(--border-crisp)] font-mono text-xs text-[var(--text-secondary)]">
                   Initializing VSWR trace...
@@ -855,15 +864,16 @@ export const RfNetworkLab = memo(function RfNetworkLab({
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-xs font-semibold uppercase tracking-[0.07em] text-[var(--text-primary)]">
-                Impedance Smith Chart (Γin)
+                Impedance Smith Chart (<RfTerm term="Γ">Γin</RfTerm>)
               </h3>
               <p className="font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
-                Z₀ = {effectiveZ0.toFixed(1)} Ω · Z_L = {effectiveZL.re.toFixed(1)}{" "}
+                <RfTerm term="Z0">Z₀</RfTerm> = {effectiveZ0.toFixed(1)} Ω ·{" "}
+                <RfTerm term="ZL">Z_L</RfTerm> = {effectiveZL.re.toFixed(1)}{" "}
                 {effectiveZL.im >= 0 ? `+ j${effectiveZL.im.toFixed(1)}` : `- j${Math.abs(effectiveZL.im).toFixed(1)}`} Ω
               </p>
             </div>
             <span className="rounded border border-[var(--border-crisp)] bg-[var(--bg-surface-2)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent)]">
-              L = {lengthMm} mm
+              <RfTerm term="L" /> = {lengthMm} mm
             </span>
           </div>
 

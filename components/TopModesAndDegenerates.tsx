@@ -1,5 +1,6 @@
 import { Layers, ListOrdered } from "lucide-react";
 import { memo } from "react";
+import { RfTerm } from "@/components/RfTerm";
 import type { AnalysisResult } from "@/lib/waveguide/types";
 
 interface TopModesAndDegeneratesProps {
@@ -20,7 +21,7 @@ export const TopModesAndDegenerates = memo(function TopModesAndDegenerates({
           <div className="flex items-center gap-2">
             <ListOrdered className="h-4 w-4 text-[var(--accent)]" />
             <h2 className="text-xs font-semibold uppercase tracking-[0.08em] text-[var(--text-primary)]">
-              First 5 Modes (Ascending fc)
+              First 5 Modes (Ascending <RfTerm term="fc" />)
             </h2>
           </div>
           <span className="font-mono text-xs tabular-nums text-[var(--text-secondary)]">
@@ -44,7 +45,7 @@ export const TopModesAndDegenerates = memo(function TopModesAndDegenerates({
                     {mode.id}
                   </span>
                   <span className="rounded border border-[var(--border-crisp)] bg-[var(--bg-surface-2)] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--text-secondary)]">
-                    {mode.type}
+                    <RfTerm term={mode.type} />
                   </span>
                 </div>
 
@@ -59,7 +60,7 @@ export const TopModesAndDegenerates = memo(function TopModesAndDegenerates({
                       color: isPropagating ? "var(--prop-text)" : "var(--evan-text)",
                     }}
                   >
-                    {mode.status}
+                    <RfTerm term={mode.status} />
                   </span>
                 </div>
               </li>
@@ -73,7 +74,7 @@ export const TopModesAndDegenerates = memo(function TopModesAndDegenerates({
           <div className="flex items-center gap-2">
             <Layers className="h-4 w-4 text-[var(--accent)]" />
             <h2 className="text-xs font-semibold uppercase tracking-[0.08em] text-[var(--text-primary)]">
-              Degenerate Mode Clusters
+              <RfTerm term="Degenerate" /> Mode Clusters
             </h2>
           </div>
           <span className="font-mono text-xs tabular-nums text-[var(--text-secondary)]">
@@ -108,7 +109,7 @@ export const TopModesAndDegenerates = memo(function TopModesAndDegenerates({
                   ))}
                 </div>
                 <span className="font-mono text-xs tabular-nums text-[var(--text-secondary)]">
-                  fc ≈ {group.fc_GHz.toFixed(4)} GHz
+                  <RfTerm term="fc" /> ≈ {group.fc_GHz.toFixed(4)} GHz
                 </span>
               </div>
             ))}

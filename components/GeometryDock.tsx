@@ -3,6 +3,7 @@
 import { Activity, ChevronDown, ChevronUp, Radio, SlidersHorizontal } from "lucide-react";
 import { memo, useMemo } from "react";
 import { InputForm, type PresetSyncSignal } from "@/components/InputForm";
+import { RfTerm } from "@/components/RfTerm";
 import { computeSingleModeBandwidth } from "@/lib/waveguide/workflow";
 import type { AnalysisResult, WaveguideInput } from "@/lib/waveguide/types";
 
@@ -52,7 +53,7 @@ export const GeometryDock = memo(function GeometryDock({
   return (
     <aside
       aria-label="Geometry Control Dock"
-      className="no-print w-full shrink-0 lg:sticky lg:top-[76px] lg:w-80 lg:self-start"
+      className="no-print w-full shrink-0 lg:sticky lg:top-[76px] lg:w-[290px] xl:w-[320px] 2xl:w-[350px] lg:self-start"
     >
       {/* Mobile Collapsible Drawer Toggle */}
       <div className="mb-3 lg:hidden">
@@ -118,7 +119,15 @@ export const GeometryDock = memo(function GeometryDock({
                 className="rounded px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide"
                 style={regimeBadgeStyle}
               >
-                {bandwidth.regimeLabel}
+                {bandwidth.regime === "overmoded" ? (
+                  <RfTerm term="Overmoded">{bandwidth.regimeLabel}</RfTerm>
+                ) : bandwidth.regime === "single-mode" ? (
+                  <RfTerm term="Single-Mode Band">{bandwidth.regimeLabel}</RfTerm>
+                ) : bandwidth.regime === "degenerate-dominant" ? (
+                  <RfTerm term="Degenerate">{bandwidth.regimeLabel}</RfTerm>
+                ) : (
+                  bandwidth.regimeLabel
+                )}
               </span>
             )}
           </div>
@@ -135,7 +144,7 @@ export const GeometryDock = memo(function GeometryDock({
                 <div className="flex items-center justify-between gap-2 rounded border border-[var(--border-crisp)] bg-[var(--bg-surface-2)]/70 px-2.5 py-1.5">
                   <dt className="flex items-center gap-1.5 text-[var(--text-secondary)]">
                     <Radio className="h-3.5 w-3.5 text-[var(--accent)]" />
-                    <span>Dominant Mode</span>
+                    <RfTerm term="Dominant Mode" />
                   </dt>
                   <dd className="text-right font-mono font-semibold tabular-nums text-[var(--text-primary)]">
                     {result.dominantMode ? (
@@ -153,7 +162,9 @@ export const GeometryDock = memo(function GeometryDock({
 
                 <div className="rounded border border-[var(--border-crisp)] bg-[var(--bg-surface-2)]/70 px-2.5 py-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <dt className="text-[var(--text-secondary)]">Single-Mode Band [fc1, fc2]</dt>
+                    <dt className="text-[var(--text-secondary)]">
+                      <RfTerm term="Single-Mode Band" /> [<RfTerm term="fc">fc1</RfTerm>, fc2]
+                    </dt>
                     <dd className="font-mono font-semibold tabular-nums text-[var(--text-primary)]">
                       {bandwidth?.fc1 !== null && bandwidth?.fc1 !== undefined ? (
                         bandwidth.fc2 !== null ? (
@@ -172,13 +183,15 @@ export const GeometryDock = memo(function GeometryDock({
                       <span className="font-semibold text-[var(--text-primary)]">
                         {bandwidth.bandwidthGHz.toFixed(2)} GHz
                       </span>{" "}
-                      · Sweep @ {result.input.f_GHz} GHz
+                      · Sweep @ <RfTerm term="f" /> {result.input.f_GHz} GHz
                     </p>
                   )}
                 </div>
 
                 <div className="flex items-center justify-between gap-2 rounded border border-[var(--border-crisp)] bg-[var(--bg-surface-2)]/70 px-2.5 py-1.5">
-                  <dt className="text-[var(--text-secondary)]">Propagating Count</dt>
+                  <dt className="text-[var(--text-secondary)]">
+                    <RfTerm term="Propagating" /> Count
+                  </dt>
                   <dd className="font-mono font-semibold tabular-nums text-[var(--text-primary)]">
                     <span
                       style={{

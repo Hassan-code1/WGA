@@ -2,6 +2,7 @@
 
 import { Filter, RotateCcw, Search, X } from "lucide-react";
 import { memo, useMemo, useRef, useState } from "react";
+import { RfTerm } from "@/components/RfTerm";
 import {
   filterModesPipeline,
   type ModeFilterCriteria,
@@ -244,7 +245,7 @@ export const SearchFilterPanel = memo(function SearchFilterPanel({
             htmlFor="filter-below-fc"
             className="block text-xs font-semibold text-[var(--text-primary)]"
           >
-            Below Frequency: fc &lt; f (Binary Search)
+            Below Frequency: <RfTerm term="fc" /> &lt; <RfTerm term="f" /> (Binary Search)
           </label>
           <input
             id="filter-below-fc"

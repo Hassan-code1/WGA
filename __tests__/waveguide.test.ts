@@ -26,6 +26,7 @@ import {
 } from "@/lib/waveguide/fields";
 import type { AnalysisResult, ModeRecord } from "@/lib/waveguide/types";
 import { computeSingleModeBandwidth } from "@/lib/waveguide/workflow";
+import { GLOSSARY_ENTRIES, lookupRfTerm } from "@/lib/waveguide/glossary";
 import {
   complex,
   computeRfNetworkSweep,
@@ -1109,5 +1110,58 @@ describe("Analytical RF Network Engine", () => {
       expect(Number.isFinite(pt.vswr)).toBe(true);
       expect(pt.vswr).toBeGreaterThanOrEqual(1);
     }
+  });
+});
+
+describe("RF Glossary Lookup", () => {
+  it("resolves all canonical waveguide/RF terms and common aliases", () => {
+    const requiredKeys = [
+      "a",
+      "b",
+      "f",
+      "m",
+      "n",
+      "εr",
+      "μr",
+      "L",
+      "TE",
+      "TM",
+      "fc",
+      "Dominant Mode",
+      "Propagating",
+      "Evanescent",
+      "Degenerate",
+      "Single-Mode Band",
+      "Overmoded",
+      "β",
+      "α",
+      "vp",
+      "vg",
+      "λg",
+      "Z_TE",
+      "Z_TM",
+      "Z",
+      "S11",
+      "S21",
+      "Γ",
+      "VSWR",
+      "Z0",
+      "ZL",
+    ];
+
+    for (const key of requiredKeys) {
+      const entry = lookupRfTerm(key);
+      expect(entry).not.toBeNull();
+      expect(entry!.fullName.length).toBeGreaterThan(0);
+      expect(entry!.description.length).toBeGreaterThan(10);
+    }
+
+    expect(lookupRfTerm("beta")?.term).toBe("β");
+    expect(lookupRfTerm("alpha")?.term).toBe("α");
+    expect(lookupRfTerm("lambda_g")?.term).toBe("λg");
+    expect(lookupRfTerm("gamma")?.term).toBe("Γ");
+    expect(lookupRfTerm("vswr")?.term).toBe("VSWR");
+    expect(lookupRfTerm("nonexistent_rf_term")).toBeNull();
+    expect(GLOSSARY_ENTRIES.length).toBeGreaterThanOrEqual(30);
   });
 });

@@ -13,6 +13,7 @@ import {
   Waves,
 } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { RfTerm } from "@/components/RfTerm";
 import { useTheme } from "@/components/ThemeProvider";
 import {
   buildModeIdentificationGuide,
@@ -744,33 +745,57 @@ export const FieldPatternViewer = memo(function FieldPatternViewer({
 
   useEffect(() => {
     const el = containerRef.current;
-    if (!el || typeof ResizeObserver === "undefined") {
+    if (!el) {
       return;
     }
+
+    const updateWidth = (nextWidth: number) => {
+      const rounded = Math.round(nextWidth);
+      if (rounded > 0) {
+        setContainerWidth((prev) => (prev === rounded ? prev : rounded));
+      }
+    };
+
+    updateWidth(el.getBoundingClientRect().width);
+
+    if (typeof ResizeObserver === "undefined") {
+      return;
+    }
+
+    let rafId = 0;
     const observer = new ResizeObserver((entries) => {
       for (const entry of entries) {
-        if (entry.contentRect.width > 0) {
-          setContainerWidth(Math.round(entry.contentRect.width));
+        const measured = entry.contentRect.width;
+        if (measured > 0) {
+          window.cancelAnimationFrame(rafId);
+          rafId = window.requestAnimationFrame(() => updateWidth(measured));
         }
       }
     });
     observer.observe(el);
-    return () => observer.disconnect();
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      observer.disconnect();
+    };
   }, []);
 
-  // Dimensions for 2D vs 3D canvas
+  // Dimensions for 2D vs 3D canvas (preserve mobile/tablet sizing; allow higher cap on large desktops)
+  const isLargeDesktop = containerWidth >= 900;
   const padX = 52;
   const padTop = 34;
   const padBottom = 42;
   const boxWidth2D = Math.max(220, containerWidth - padX * 2);
   const displayAspect2D = grid2D ? computeDisplayAspect(plane2D, grid2D) : 2.25;
-  const boxHeight2D = Math.min(420, Math.max(170, Math.round(boxWidth2D / displayAspect2D)));
+  const maxHeight2D = isLargeDesktop ? 520 : 420;
+  const boxHeight2D = Math.min(maxHeight2D, Math.max(170, Math.round(boxWidth2D / displayAspect2D)));
 
   const cssWidth =
     viewMode === "3d" ? Math.max(300, containerWidth - 16) : boxWidth2D + padX * 2;
   const cssHeight =
     viewMode === "3d"
-      ? Math.round(Math.min(460, Math.max(330, cssWidth * 0.56)))
+      ? isLargeDesktop
+        ? Math.round(Math.min(560, Math.max(460, cssWidth * 0.46)))
+        : Math.round(Math.min(460, Math.max(330, cssWidth * 0.56)))
       : boxHeight2D + padTop + padBottom;
 
   const draw3DNow = useCallback(() => {
@@ -1271,31 +1296,33 @@ export const FieldPatternViewer = memo(function FieldPatternViewer({
                 Field Pattern Visualizer · Mode ID Lab
               </h2>
               {wg3D.isEvanescent ? (
-                <span
-                  className="rounded px-2 py-0.5 font-mono text-[11px] font-semibold"
-                  style={{
-                    backgroundColor: "var(--warn-bg)",
-                    color: "var(--warn)",
-                  }}
-                >
-                  Evanescent — exponentially decaying along z
-                </span>
-              ) : (
-                <span
-                  className="rounded px-2 py-0.5 font-mono text-[11px] font-semibold"
-                  style={{
-                    backgroundColor: "var(--prop-bg)",
-                    color: "var(--prop-text)",
-                  }}
-                >
-                  Propagating · λg = {((wg3D.lambdaG_m ?? 0) * 1e3).toFixed(2)} mm
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-[var(--text-secondary)]">
-              Analytical TE/TM field distributions for {input.a_mm} × {input.b_mm} mm @{" "}
-              {input.f_GHz} GHz
-            </p>
+                  <span
+                    className="rounded px-2 py-0.5 font-mono text-[11px] font-semibold"
+                    style={{
+                      backgroundColor: "var(--warn-bg)",
+                      color: "var(--warn)",
+                    }}
+                  >
+                    <RfTerm term="Evanescent" /> — exponentially decaying along z
+                  </span>
+                ) : (
+                  <span
+                    className="rounded px-2 py-0.5 font-mono text-[11px] font-semibold"
+                    style={{
+                      backgroundColor: "var(--prop-bg)",
+                      color: "var(--prop-text)",
+                    }}
+                  >
+                    <RfTerm term="Propagating" /> · <RfTerm term="λg" /> ={" "}
+                    {((wg3D.lambdaG_m ?? 0) * 1e3).toFixed(2)} mm
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-[var(--text-secondary)]">
+                Analytical <RfTerm term="TE" />/<RfTerm term="TM" /> field distributions for{" "}
+                <RfTerm term="a">{input.a_mm}</RfTerm> × <RfTerm term="b">{input.b_mm}</RfTerm> mm
+                @ <RfTerm term="f">{input.f_GHz}</RfTerm> GHz
+              </p>
           </div>
         </div>
 
@@ -1471,7 +1498,7 @@ export const FieldPatternViewer = memo(function FieldPatternViewer({
       {/* HiDPI Canvas Viewport */}
       <div
         ref={containerRef}
-        className="flex flex-col items-center justify-center rounded border border-[var(--border-crisp)] bg-[var(--bg-surface-2)]/50 p-2"
+        className="flex flex-col items-center justify-center rounded border border-[var(--border-crisp)] bg-[var(--bg-surface-2)]/50 p-2 xl:min-h-[460px]"
       >
         {viewMode === "3d" && (
           <div className="mb-2 flex w-full flex-col gap-2 rounded border border-[var(--border-crisp)] bg-[var(--bg-surface)] px-3 py-2 sm:flex-row sm:items-center sm:justify-between">

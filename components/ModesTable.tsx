@@ -12,6 +12,7 @@ import {
   Table2,
 } from "lucide-react";
 import { memo, useMemo, useState } from "react";
+import { RfTerm } from "@/components/RfTerm";
 import { buildModesCsv, sanitizeCsvCell } from "@/lib/waveguide/csv";
 import type { ModeRecord, WaveguideInput } from "@/lib/waveguide/types";
 
@@ -248,17 +249,31 @@ export const ModesTable = memo(function ModesTable({
 
       <div className="print-expand mt-4 max-h-[520px] overflow-auto rounded-md border border-[var(--border-crisp)]">
         <table className="w-full border-collapse text-left text-xs">
-          <thead className="sticky top-0 z-10 border-b border-[var(--border-crisp)] bg-[var(--bg-surface-2)] text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+          <thead className="sticky top-0 z-10 border-b border-[var(--border-crisp)] bg-[var(--bg-surface-2)] text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)] lg:whitespace-nowrap">
             <tr>
               <th className="px-3 py-2.5">Rank</th>
               <th className="px-3 py-2.5">Mode</th>
-              <th className="px-3 py-2.5">Type</th>
-              <th className="px-3 py-2.5 text-right">fc (GHz)</th>
-              <th className="px-3 py-2.5">Status</th>
-              <th className="px-3 py-2.5 text-right">β (rad/m)</th>
-              <th className="px-3 py-2.5 text-right">vp (m/s)</th>
-              <th className="px-3 py-2.5 text-right">vg (m/s)</th>
-              <th className="px-3 py-2.5 text-right">Z (Ω)</th>
+              <th className="px-3 py-2.5">
+                Type (<RfTerm term="TE" />/<RfTerm term="TM" />)
+              </th>
+              <th className="px-3 py-2.5 text-right">
+                <RfTerm term="fc" /> (GHz)
+              </th>
+              <th className="px-3 py-2.5">
+                Status (<RfTerm term="Propagating">Prop</RfTerm>/<RfTerm term="Evanescent">Evan</RfTerm>)
+              </th>
+              <th className="px-3 py-2.5 text-right">
+                <RfTerm term="β" /> (rad/m)
+              </th>
+              <th className="px-3 py-2.5 text-right">
+                <RfTerm term="vp" /> (m/s)
+              </th>
+              <th className="px-3 py-2.5 text-right">
+                <RfTerm term="vg" /> (m/s)
+              </th>
+              <th className="px-3 py-2.5 text-right">
+                <RfTerm term="Z" /> (Ω)
+              </th>
               <th className="no-print px-2 py-2.5 text-right">
                 <span className="sr-only">Actions</span>
               </th>

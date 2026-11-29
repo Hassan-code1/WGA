@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useCallback, useId, useMemo, useRef, useState } from "react";
+import { RfTerm } from "@/components/RfTerm";
 import { useTheme } from "@/components/ThemeProvider";
 import { VSWR_MAX_CLAMP, type RfSweepPoint } from "@/lib/waveguide/rfNetwork";
 
@@ -149,7 +150,7 @@ export const SmithChart = memo(function SmithChart({
           aria-label={`Smith Chart for ${modeId} referenced to ${z0_ohm.toFixed(1)} Ohms`}
           onMouseMove={handleMouseMove}
           onMouseLeave={() => setHoveredIdx(null)}
-          className="h-auto w-full max-w-[360px] select-none"
+          className="h-auto w-full max-w-[360px] xl:max-w-[440px] 2xl:max-w-[520px] select-none"
         >
           <defs>
             <clipPath id={clipId}>
@@ -395,7 +396,7 @@ export const SmithChart = memo(function SmithChart({
                 color: activePoint.isPropagating ? "var(--prop-text)" : "var(--warn)",
               }}
             >
-              {activePoint.isPropagating ? "Propagating" : "Evanescent"}
+              <RfTerm term={activePoint.isPropagating ? "Propagating" : "Evanescent"} />
             </span>
           </div>
         </div>
@@ -414,7 +415,7 @@ export const SmithChart = memo(function SmithChart({
 
           <div>
             <span className="block text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
-              VSWR
+              <RfTerm term="VSWR" />
             </span>
             <span className="text-xs font-semibold text-[var(--text-primary)]">
               {activePoint.vswr >= VSWR_MAX_CLAMP - 1e-6
@@ -425,7 +426,7 @@ export const SmithChart = memo(function SmithChart({
 
           <div>
             <span className="block text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
-              |Γin| Magnitude
+              |<RfTerm term="Γ">Γin</RfTerm>| Magnitude
             </span>
             <span className="text-xs font-semibold text-[var(--text-primary)]">
               {activePoint.gammaMag.toFixed(4)}
@@ -434,7 +435,7 @@ export const SmithChart = memo(function SmithChart({
 
           <div>
             <span className="block text-[10px] uppercase tracking-wider text-[var(--text-secondary)]">
-              ∠Γin Phase
+              ∠<RfTerm term="Γ">Γin</RfTerm> Phase
             </span>
             <span className="text-xs font-semibold text-[var(--text-primary)]">
               {activePoint.gammaPhaseDeg.toFixed(1)}°
@@ -445,7 +446,10 @@ export const SmithChart = memo(function SmithChart({
         <p className="mt-2 text-[11px] text-[var(--text-secondary)]">
           Hover along the swept locus to inspect frequency-swept impedance. Center{" "}
           <code className="font-mono text-[var(--text-primary)]">(1 + j0)</code> represents{" "}
-          <code className="font-mono text-[var(--text-primary)]">Z₀ = {z0_ohm.toFixed(1)} Ω</code>.
+          <code className="font-mono text-[var(--text-primary)]">
+            <RfTerm term="Z0">Z₀</RfTerm> = {z0_ohm.toFixed(1)} Ω
+          </code>
+          .
         </p>
       </div>
     </div>

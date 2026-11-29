@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { TOUR_STORAGE_KEY } from "@/lib/waveguide/constants";
 
 export { TOUR_STORAGE_KEY };
@@ -62,6 +62,7 @@ interface TargetRect {
   left: number;
   width: number;
   height: number;
+  borderRadius: number;
 }
 
 interface OnboardingTourProps {
@@ -70,12 +71,97 @@ interface OnboardingTourProps {
   onBeforeStepTarget?: (target: string) => void;
 }
 
+const TARGET_MOUNT_TIMEOUT_MS = 1500;
+const FADE_DURATION_MS = 200;
+const MORPH_DURATION_MS = 320;
+const CONTENT_FADE_MS = 150;
+const MORPH_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
+const EDGE_MARGIN = 16;
+const SPOTLIGHT_PADDING = 6;
+const POPOVER_GAP = 14;
+const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
+
+function subscribeReducedMotion(callback: () => void): () => void {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return () => {};
+  }
+  const mql = window.matchMedia(REDUCED_MOTION_QUERY);
+  mql.addEventListener("change", callback);
+  return () => mql.removeEventListener("change", callback);
+}
+
+function getReducedMotionSnapshot(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return false;
+  }
+  return window.matchMedia(REDUCED_MOTION_QUERY).matches;
+}
+
+function getServerReducedMotionSnapshot(): boolean {
+  return false;
+}
+
+function readTargetBorderRadius(el: HTMLElement): number {
+  try {
+    const raw = window.getComputedStyle(el).borderRadius;
+    const parsed = Number.parseFloat(raw);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return Math.min(16, Math.max(8, Math.round(parsed + 4)));
+    }
+  } catch {
+    // Fallback to default spotlight radius.
+  }
+  return 10;
+}
+
+function isOutsideComfortableViewport(rect: DOMRect, vw: number, vh: number): boolean {
+  const topComfort = Math.min(84, vh * 0.14);
+  const bottomComfort = 32;
+  const sideComfort = 16;
+  const availableHeight = vh - topComfort - bottomComfort;
+
+  if (rect.height <= availableHeight) {
+    return (
+      rect.top < topComfort ||
+      rect.bottom > vh - bottomComfort ||
+      rect.left < sideComfort ||
+      rect.right > vw - sideComfort
+    );
+  }
+
+  return rect.top < 24 || rect.top > vh * 0.45 || rect.bottom < vh * 0.4;
+}
+
+function isRectEqual(a: TargetRect | null, b: TargetRect): boolean {
+  if (!a) {
+    return false;
+  }
+  return (
+    Math.abs(a.top - b.top) < 0.5 &&
+    Math.abs(a.left - b.left) < 0.5 &&
+    Math.abs(a.width - b.width) < 0.5 &&
+    Math.abs(a.height - b.height) < 0.5 &&
+    a.borderRadius === b.borderRadius
+  );
+}
+
 /**
- * Interactive 7-step tab-aware spotlight tour with keyboard navigation, focus trapping,
- * viewport-safe popover placement, and persistent localStorage completion state.
+ * Interactive 7-step tab-aware spotlight tour with smooth morphing cutout,
+ * race-free lazy-tab synchronization, scroll-locked tracking, keyboard navigation,
+ * focus trapping, reduced-motion support, and persistent localStorage completion state.
  */
 export function OnboardingTour({ isOpen, onClose, onBeforeStepTarget }: OnboardingTourProps) {
-  const [stepIndex, setStepIndex] = useState(0);
+  const prefersReducedMotion = useSyncExternalStore(
+    subscribeReducedMotion,
+    getReducedMotionSnapshot,
+    getServerReducedMotionSnapshot
+  );
+
+  const [isRendered, setIsRendered] = useState<boolean>(isOpen);
+  const [isVisible, setIsVisible] = useState<boolean>(false);
+  const [isMorphing, setIsMorphing] = useState<boolean>(false);
+  const [hasRevealedOnce, setHasRevealedOnce] = useState<boolean>(false);
+  const [stepIndex, setStepIndex] = useState<number>(0);
   const [targetRect, setTargetRect] = useState<TargetRect | null>(null);
   const [popoverHeight, setPopoverHeight] = useState<number>(240);
   const [viewport, setViewport] = useState<{ width: number; height: number }>({
@@ -86,146 +172,413 @@ export function OnboardingTour({ isOpen, onClose, onBeforeStepTarget }: Onboardi
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const wasOpenRef = useRef<boolean>(false);
+  const isClosingRef = useRef<boolean>(false);
+  const hasOpenedRevealRef = useRef<boolean>(false);
+  const closeTimerRef = useRef<number>(0);
+  const prefersReducedMotionRef = useRef<boolean>(prefersReducedMotion);
+  prefersReducedMotionRef.current = prefersReducedMotion;
 
   const safeStepIndex = Math.min(Math.max(stepIndex, 0), TOUR_STEPS.length - 1);
   const currentStep = TOUR_STEPS[safeStepIndex];
 
+  const restorePreviousFocus = useCallback(() => {
+    const prevEl = previousFocusRef.current;
+    previousFocusRef.current = null;
+    if (prevEl && prevEl.isConnected) {
+      window.requestAnimationFrame(() => {
+        prevEl.focus();
+      });
+    }
+  }, []);
+
   const markCompletedAndClose = useCallback(() => {
+    if (isClosingRef.current) {
+      return;
+    }
+    isClosingRef.current = true;
+
     try {
       window.localStorage.setItem(TOUR_STORAGE_KEY, "true");
     } catch {
       // Ignore storage errors in restricted contexts.
     }
-    setStepIndex(0);
-    setTargetRect(null);
-    onClose();
+
+    window.clearTimeout(closeTimerRef.current);
+    setIsMorphing(false);
+    setIsVisible(false);
+
+    const exitDelay = prefersReducedMotionRef.current ? 0 : FADE_DURATION_MS;
+    if (exitDelay === 0) {
+      setIsRendered(false);
+      setStepIndex(0);
+      setTargetRect(null);
+      setHasRevealedOnce(false);
+      isClosingRef.current = false;
+      onClose();
+      return;
+    }
+
+    closeTimerRef.current = window.setTimeout(() => {
+      setIsRendered(false);
+      setStepIndex(0);
+      setTargetRect(null);
+      setHasRevealedOnce(false);
+      isClosingRef.current = false;
+      onClose();
+    }, exitDelay);
   }, [onClose]);
 
-  const measureTarget = useCallback(() => {
-    if (!isOpen || typeof window === "undefined") {
-      return;
-    }
-
-    setViewport({ width: window.innerWidth, height: window.innerHeight });
-
-    if (popoverRef.current) {
-      const measuredHeight = popoverRef.current.getBoundingClientRect().height;
-      if (measuredHeight > 0) {
-        setPopoverHeight(Math.round(measuredHeight));
-      }
-    }
-
-    const el = document.querySelector<HTMLElement>(`[data-tour="${currentStep.target}"]`);
-    if (!el) {
-      setTargetRect(null);
-      return;
-    }
-
-    const rect = el.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) {
-      setTargetRect(null);
-      return;
-    }
-
-    setTargetRect({
-      top: rect.top,
-      left: rect.left,
-      width: rect.width,
-      height: rect.height,
-    });
-  }, [isOpen, currentStep.target]);
-
-  // Capture focus before tour opens and restore cleanly when tour closes.
+  // Manage open/close lifecycle, fade transitions, and focus restoration.
   useEffect(() => {
     if (isOpen && !wasOpenRef.current) {
-      previousFocusRef.current = document.activeElement as HTMLElement | null;
+      window.clearTimeout(closeTimerRef.current);
       wasOpenRef.current = true;
+      isClosingRef.current = false;
+      hasOpenedRevealRef.current = false;
+      previousFocusRef.current = document.activeElement as HTMLElement | null;
+      setStepIndex(0);
+      setTargetRect(null);
+      setIsMorphing(false);
+      setIsVisible(false);
+      setHasRevealedOnce(false);
+      setIsRendered(true);
     } else if (!isOpen && wasOpenRef.current) {
       wasOpenRef.current = false;
-      const prevEl = previousFocusRef.current;
-      previousFocusRef.current = null;
-      if (prevEl && prevEl.isConnected) {
-        window.requestAnimationFrame(() => {
-          prevEl.focus();
-        });
+      if (!isClosingRef.current && isRendered) {
+        isClosingRef.current = true;
+        window.clearTimeout(closeTimerRef.current);
+        setIsMorphing(false);
+        setIsVisible(false);
+
+        const exitDelay = prefersReducedMotionRef.current ? 0 : FADE_DURATION_MS;
+        if (exitDelay === 0) {
+          setIsRendered(false);
+          setStepIndex(0);
+          setTargetRect(null);
+          setHasRevealedOnce(false);
+          isClosingRef.current = false;
+        } else {
+          closeTimerRef.current = window.setTimeout(() => {
+            setIsRendered(false);
+            setStepIndex(0);
+            setTargetRect(null);
+            setHasRevealedOnce(false);
+            isClosingRef.current = false;
+          }, exitDelay);
+        }
       }
     }
-  }, [isOpen]);
+  }, [isOpen, isRendered]);
 
-  // Switch active tab if needed, wait for DOM render, scroll into view, and measure target.
   useEffect(() => {
-    if (!isOpen) {
+    if (!isRendered) {
+      restorePreviousFocus();
+    }
+  }, [isRendered, restorePreviousFocus]);
+
+  useEffect(() => {
+    return () => {
+      window.clearTimeout(closeTimerRef.current);
+    };
+  }, []);
+
+  // Switch active tab if needed, wait for lazy mount, scroll comfortably, and lock tracking.
+  useEffect(() => {
+    if (!isRendered || !isOpen || isClosingRef.current) {
       return;
+    }
+
+    const isInitialReveal = !hasOpenedRevealRef.current;
+    if (!isInitialReveal && !prefersReducedMotionRef.current) {
+      setIsMorphing(true);
     }
 
     onBeforeStepTarget?.(currentStep.target);
 
     let cancelled = false;
-    let rafId = 0;
-    let settleTimer = 0;
-    let attempts = 0;
-    const maxAttempts = 20;
+    let waitRafId = 0;
+    let revealRafId = 0;
+    let measureRafId = 0;
+    let safetyTimerId = 0;
+    let morphTimerId = 0;
+    let lastScrollTimestamp = 0;
 
-    const locateAndSpotlight = () => {
+    let mutationObserver: MutationObserver | null = null;
+    let waiterResizeObserver: ResizeObserver | null = null;
+    let targetResizeObserver: ResizeObserver | null = null;
+    let popoverResizeObserver: ResizeObserver | null = null;
+    let trackingActive = false;
+    let activeTargetEl: HTMLElement | null = null;
+
+    const ensurePopoverFocus = () => {
+      const popover = popoverRef.current;
+      if (!popover) {
+        return;
+      }
+      if (!document.activeElement || !popover.contains(document.activeElement)) {
+        popover.focus({ preventScroll: true });
+      }
+    };
+
+    const measureTargetAndPopover = (el: HTMLElement | null) => {
+      if (cancelled || isClosingRef.current) {
+        return;
+      }
+
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      setViewport((prev) => (prev.width === vw && prev.height === vh ? prev : { width: vw, height: vh }));
+
+      if (popoverRef.current) {
+        const measuredHeight = Math.round(popoverRef.current.getBoundingClientRect().height);
+        if (measuredHeight > 0) {
+          setPopoverHeight((prev) => (prev === measuredHeight ? prev : measuredHeight));
+        }
+      }
+
+      if (!el || !el.isConnected) {
+        return;
+      }
+
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) {
+        return;
+      }
+
+      const nextRect: TargetRect = {
+        top: rect.top,
+        left: rect.left,
+        width: rect.width,
+        height: rect.height,
+        borderRadius: readTargetBorderRadius(el),
+      };
+
+      setTargetRect((prev) => (isRectEqual(prev, nextRect) ? prev : nextRect));
+    };
+
+    const scheduleMeasure = () => {
+      if (cancelled || measureRafId !== 0) {
+        return;
+      }
+      measureRafId = window.requestAnimationFrame(() => {
+        measureRafId = 0;
+        if (cancelled) {
+          return;
+        }
+        // Re-query if detached (e.g. dynamic re-render).
+        if (!activeTargetEl || !activeTargetEl.isConnected) {
+          activeTargetEl = document.querySelector<HTMLElement>(
+            `[data-tour="${currentStep.target}"]`
+          );
+        }
+        measureTargetAndPopover(activeTargetEl);
+      });
+    };
+
+    const scheduleMorphSettle = (delayMs: number) => {
+      window.clearTimeout(morphTimerId);
+      if (prefersReducedMotionRef.current) {
+        setIsMorphing(false);
+        return;
+      }
+      morphTimerId = window.setTimeout(() => {
+        if (cancelled) {
+          return;
+        }
+        const elapsedSinceScroll = performance.now() - lastScrollTimestamp;
+        if (lastScrollTimestamp > 0 && elapsedSinceScroll < 110) {
+          scheduleMorphSettle(110 - elapsedSinceScroll);
+          return;
+        }
+        setIsMorphing(false);
+      }, delayMs);
+    };
+
+    const handleScroll = () => {
+      lastScrollTimestamp = performance.now();
+      scheduleMeasure();
+    };
+
+    const handleUserScrollOrResize = () => {
+      setIsMorphing(false);
+      scheduleMeasure();
+    };
+
+    const attachTracking = (el: HTMLElement | null) => {
+      if (trackingActive || cancelled) {
+        return;
+      }
+      trackingActive = true;
+      activeTargetEl = el;
+
+      if (el && typeof ResizeObserver !== "undefined") {
+        targetResizeObserver = new ResizeObserver(() => {
+          scheduleMeasure();
+        });
+        targetResizeObserver.observe(el);
+      }
+
+      if (popoverRef.current && typeof ResizeObserver !== "undefined") {
+        popoverResizeObserver = new ResizeObserver(() => {
+          scheduleMeasure();
+        });
+        popoverResizeObserver.observe(popoverRef.current);
+      }
+
+      window.addEventListener("scroll", handleScroll, true);
+      window.addEventListener("resize", handleUserScrollOrResize, { passive: true });
+      window.addEventListener("wheel", handleUserScrollOrResize, { passive: true });
+      window.addEventListener("touchmove", handleUserScrollOrResize, { passive: true });
+    };
+
+    const revealIfInitial = () => {
+      if (!isInitialReveal || hasOpenedRevealRef.current) {
+        ensurePopoverFocus();
+        return;
+      }
+      hasOpenedRevealRef.current = true;
+      revealRafId = window.requestAnimationFrame(() => {
+        if (cancelled) {
+          return;
+        }
+        setIsVisible(true);
+        setHasRevealedOnce(true);
+        ensurePopoverFocus();
+      });
+    };
+
+    const cleanupWaiters = () => {
+      window.cancelAnimationFrame(waitRafId);
+      waitRafId = 0;
+      window.clearTimeout(safetyTimerId);
+      safetyTimerId = 0;
+      mutationObserver?.disconnect();
+      mutationObserver = null;
+      waiterResizeObserver?.disconnect();
+      waiterResizeObserver = null;
+    };
+
+    const onTargetReady = (el: HTMLElement) => {
+      cleanupWaiters();
       if (cancelled) {
         return;
       }
 
-      const el = document.querySelector<HTMLElement>(`[data-tour="${currentStep.target}"]`);
-      if (!el && attempts < maxAttempts) {
-        attempts += 1;
-        rafId = window.requestAnimationFrame(locateAndSpotlight);
-        return;
-      }
-
-      if (el) {
-        const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const rect = el.getBoundingClientRect();
+      if (isOutsideComfortableViewport(rect, window.innerWidth, window.innerHeight)) {
         el.scrollIntoView({
-          behavior: reducedMotion ? "auto" : "smooth",
+          behavior: prefersReducedMotionRef.current ? "auto" : "smooth",
           block: "center",
           inline: "nearest",
         });
       }
 
-      rafId = window.requestAnimationFrame(() => {
-        if (cancelled) {
-          return;
-        }
-        measureTarget();
-        popoverRef.current?.focus({ preventScroll: true });
-      });
+      measureTargetAndPopover(el);
+      attachTracking(el);
+      revealIfInitial();
 
-      settleTimer = window.setTimeout(() => {
-        if (!cancelled) {
-          measureTarget();
-        }
-      }, 280);
+      if (!isInitialReveal) {
+        scheduleMorphSettle(MORPH_DURATION_MS + 20);
+      }
     };
 
-    const tickTimer = window.setTimeout(() => {
-      rafId = window.requestAnimationFrame(locateAndSpotlight);
-    }, 16);
+    const tryResolveTarget = () => {
+      if (cancelled) {
+        return;
+      }
+      const el = document.querySelector<HTMLElement>(`[data-tour="${currentStep.target}"]`);
+      if (el) {
+        const rect = el.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          onTargetReady(el);
+          return;
+        }
+        // Element exists but currently has zero box size; observe its resize as well.
+        if (typeof ResizeObserver !== "undefined" && !waiterResizeObserver) {
+          waiterResizeObserver = new ResizeObserver(() => {
+            scheduleWaitCheck();
+          });
+          waiterResizeObserver.observe(el);
+        }
+      }
+    };
 
-    window.addEventListener("resize", measureTarget);
-    window.addEventListener("scroll", measureTarget, true);
+    const scheduleWaitCheck = () => {
+      if (cancelled || waitRafId !== 0) {
+        return;
+      }
+      waitRafId = window.requestAnimationFrame(() => {
+        waitRafId = 0;
+        tryResolveTarget();
+      });
+    };
+
+    if (typeof MutationObserver !== "undefined" && document.body) {
+      mutationObserver = new MutationObserver(() => {
+        scheduleWaitCheck();
+      });
+      mutationObserver.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["hidden", "class", "style", "data-tour"],
+      });
+    }
+
+    safetyTimerId = window.setTimeout(() => {
+      cleanupWaiters();
+      if (cancelled) {
+        return;
+      }
+      const fallbackEl = document.querySelector<HTMLElement>(
+        `[data-tour="${currentStep.target}"]`
+      );
+      if (fallbackEl) {
+        const rect = fallbackEl.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          onTargetReady(fallbackEl);
+          return;
+        }
+      }
+      setTargetRect(null);
+      measureTargetAndPopover(null);
+      attachTracking(null);
+      revealIfInitial();
+      if (!isInitialReveal) {
+        scheduleMorphSettle(MORPH_DURATION_MS + 20);
+      }
+    }, TARGET_MOUNT_TIMEOUT_MS);
+
+    scheduleWaitCheck();
 
     return () => {
       cancelled = true;
-      window.clearTimeout(tickTimer);
-      window.cancelAnimationFrame(rafId);
-      window.clearTimeout(settleTimer);
-      window.removeEventListener("resize", measureTarget);
-      window.removeEventListener("scroll", measureTarget, true);
+      cleanupWaiters();
+      window.cancelAnimationFrame(revealRafId);
+      window.cancelAnimationFrame(measureRafId);
+      window.clearTimeout(morphTimerId);
+      targetResizeObserver?.disconnect();
+      popoverResizeObserver?.disconnect();
+      if (trackingActive) {
+        window.removeEventListener("scroll", handleScroll, true);
+        window.removeEventListener("resize", handleUserScrollOrResize);
+        window.removeEventListener("wheel", handleUserScrollOrResize);
+        window.removeEventListener("touchmove", handleUserScrollOrResize);
+      }
     };
-  }, [isOpen, currentStep.target, measureTarget, onBeforeStepTarget]);
+  }, [isRendered, isOpen, currentStep.target, onBeforeStepTarget]);
 
   // Keyboard navigation (Escape, ArrowRight, ArrowLeft) & focus trapping inside popover.
   useEffect(() => {
-    if (!isOpen) {
+    if (!isRendered || !isOpen) {
       return;
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (isClosingRef.current) {
+        return;
+      }
+
       if (event.key === "Escape") {
         event.preventDefault();
         markCompletedAndClose();
@@ -270,193 +623,238 @@ export function OnboardingTour({ isOpen, onClose, onBeforeStepTarget }: Onboardi
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, safeStepIndex, markCompletedAndClose]);
+  }, [isRendered, isOpen, safeStepIndex, markCompletedAndClose]);
 
-  if (!isOpen) {
+  if (!isRendered) {
     return null;
   }
 
   const isMobile = viewport.width < 640;
-  const popoverWidth = Math.min(380, viewport.width - 24);
-  const safeHeight = Math.min(popoverHeight, viewport.height - 32);
-  const padding = 6;
+  const popoverWidth = Math.min(380, Math.max(240, viewport.width - EDGE_MARGIN * 2));
+  const maxPopoverHeight = Math.max(160, viewport.height - EDGE_MARGIN * 2);
+  const safeHeight = Math.min(popoverHeight, maxPopoverHeight);
 
-  let popoverTop = Math.max(16, (viewport.height - safeHeight) / 2);
-  let popoverLeft = Math.max(12, (viewport.width - popoverWidth) / 2);
-
-  if (targetRect && !isMobile) {
-    const spaceBelow = viewport.height - (targetRect.top + targetRect.height);
-    const spaceAbove = targetRect.top;
-    const spaceRight = viewport.width - (targetRect.left + targetRect.width);
-    const spaceLeft = targetRect.left;
-
-    if (spaceBelow >= safeHeight + 20) {
-      popoverTop = targetRect.top + targetRect.height + 14;
-      popoverLeft = Math.max(
-        16,
-        Math.min(viewport.width - popoverWidth - 16, targetRect.left)
-      );
-    } else if (spaceAbove >= safeHeight + 20) {
-      popoverTop = Math.max(16, targetRect.top - safeHeight - 14);
-      popoverLeft = Math.max(
-        16,
-        Math.min(viewport.width - popoverWidth - 16, targetRect.left)
-      );
-    } else if (spaceRight >= popoverWidth + 24) {
-      popoverLeft = targetRect.left + targetRect.width + 16;
-      popoverTop = Math.max(
-        16,
-        Math.min(viewport.height - safeHeight - 16, targetRect.top + 12)
-      );
-    } else if (spaceLeft >= popoverWidth + 24) {
-      popoverLeft = targetRect.left - popoverWidth - 16;
-      popoverTop = Math.max(
-        16,
-        Math.min(viewport.height - safeHeight - 16, targetRect.top + 12)
-      );
-    } else {
-      popoverTop = Math.max(16, viewport.height - safeHeight - 16);
-      popoverLeft = Math.max(16, (viewport.width - popoverWidth) / 2);
-    }
-  } else if (isMobile) {
-    popoverTop = Math.max(16, viewport.height - safeHeight - 16);
-    popoverLeft = Math.max(12, (viewport.width - popoverWidth) / 2);
-  }
-
-  // Clamp spotlight ring within viewport bounds so tall/wide sections never overflow.
-  const highlightTop = targetRect ? Math.max(4, targetRect.top - padding) : 0;
-  const highlightLeft = targetRect ? Math.max(4, targetRect.left - padding) : 0;
+  // Clamp spotlight cutout within viewport bounds so tall/wide sections never overflow.
+  const highlightTop = targetRect ? Math.max(4, targetRect.top - SPOTLIGHT_PADDING) : 0;
+  const highlightLeft = targetRect ? Math.max(4, targetRect.left - SPOTLIGHT_PADDING) : 0;
   const highlightBottom = targetRect
-    ? Math.min(viewport.height - 4, targetRect.top + targetRect.height + padding)
+    ? Math.min(viewport.height - 4, targetRect.top + targetRect.height + SPOTLIGHT_PADDING)
     : 0;
   const highlightRight = targetRect
-    ? Math.min(viewport.width - 4, targetRect.left + targetRect.width + padding)
+    ? Math.min(viewport.width - 4, targetRect.left + targetRect.width + SPOTLIGHT_PADDING)
     : 0;
+  const highlightWidth = Math.max(0, highlightRight - highlightLeft);
+  const highlightHeight = Math.max(0, highlightBottom - highlightTop);
+  const hasSpotlight = targetRect !== null && highlightWidth > 0 && highlightHeight > 0;
+
+  const clampLeft = (x: number) =>
+    Math.max(EDGE_MARGIN, Math.min(viewport.width - popoverWidth - EDGE_MARGIN, x));
+  const clampTop = (y: number) =>
+    Math.max(EDGE_MARGIN, Math.min(viewport.height - safeHeight - EDGE_MARGIN, y));
+
+  let popoverTop = clampTop((viewport.height - safeHeight) / 2);
+  let popoverLeft = clampLeft((viewport.width - popoverWidth) / 2);
+
+  if (hasSpotlight) {
+    const spaceBelow = viewport.height - highlightBottom - EDGE_MARGIN;
+    const spaceAbove = highlightTop - EDGE_MARGIN;
+    const spaceRight = viewport.width - highlightRight - EDGE_MARGIN;
+    const spaceLeft = highlightLeft - EDGE_MARGIN;
+
+    if (spaceBelow >= safeHeight + POPOVER_GAP) {
+      popoverTop = highlightBottom + POPOVER_GAP;
+      popoverLeft = clampLeft(highlightLeft);
+    } else if (spaceAbove >= safeHeight + POPOVER_GAP) {
+      popoverTop = highlightTop - safeHeight - POPOVER_GAP;
+      popoverLeft = clampLeft(highlightLeft);
+    } else if (!isMobile && spaceRight >= popoverWidth + POPOVER_GAP) {
+      popoverLeft = highlightRight + POPOVER_GAP;
+      popoverTop = clampTop(highlightTop + 8);
+    } else if (!isMobile && spaceLeft >= popoverWidth + POPOVER_GAP) {
+      popoverLeft = highlightLeft - popoverWidth - POPOVER_GAP;
+      popoverTop = clampTop(highlightTop + 8);
+    } else {
+      popoverTop = viewport.height - safeHeight - EDGE_MARGIN;
+      popoverLeft = (viewport.width - popoverWidth) / 2;
+    }
+
+    popoverTop = clampTop(popoverTop);
+    popoverLeft = clampLeft(popoverLeft);
+  }
+
+  const fadeMs = prefersReducedMotion ? 0 : FADE_DURATION_MS;
+  const morphMs = prefersReducedMotion || !isMorphing ? 0 : MORPH_DURATION_MS;
+  const progressMs = prefersReducedMotion ? 0 : MORPH_DURATION_MS;
+  const contentFadeMs = prefersReducedMotion || !hasRevealedOnce ? 0 : CONTENT_FADE_MS;
+  const progressPercent = ((safeStepIndex + 1) / TOUR_STEPS.length) * 100;
 
   return (
     <div
-      className="no-print fixed inset-0 z-50"
+      className={`no-print fixed inset-0 z-50 ${isVisible ? "" : "pointer-events-none"}`}
       role="dialog"
       aria-modal="true"
       aria-labelledby="onboarding-tour-title"
     >
-      {targetRect && highlightBottom > highlightTop && highlightRight > highlightLeft ? (
-        <div
-          aria-hidden="true"
-          onClick={markCompletedAndClose}
-          className="fixed inset-0 cursor-default"
-        >
-          <div
-            className="pointer-events-none fixed rounded-lg transition-all duration-150"
-            style={{
-              top: highlightTop,
-              left: highlightLeft,
-              width: highlightRight - highlightLeft,
-              height: highlightBottom - highlightTop,
-              boxShadow: "0 0 0 9999px rgba(0, 0, 0, 0.55)",
-              border: "2px solid var(--accent)",
-            }}
-          />
-        </div>
-      ) : (
-        <div
-          aria-hidden="true"
-          onClick={markCompletedAndClose}
-          className="fixed inset-0"
-          style={{ backgroundColor: "rgba(0, 0, 0, 0.55)" }}
-        />
-      )}
+      <style>{`
+        @keyframes wvTourContentFade {
+          from { opacity: 0; }
+          to { opacity: 1; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .wv-tour-content-fade {
+            animation: none !important;
+          }
+        }
+      `}</style>
 
+      {/* Single persistent morphing spotlight backdrop */}
+      <div
+        aria-hidden="true"
+        onClick={markCompletedAndClose}
+        className="fixed inset-0 cursor-default"
+        style={{
+          opacity: isVisible ? 1 : 0,
+          transition: `opacity ${fadeMs}ms ease-out`,
+        }}
+      >
+        <div
+          className="pointer-events-none fixed"
+          style={{
+            top: hasSpotlight ? highlightTop : Math.round(viewport.height / 2),
+            left: hasSpotlight ? highlightLeft : Math.round(viewport.width / 2),
+            width: hasSpotlight ? highlightWidth : 0,
+            height: hasSpotlight ? highlightHeight : 0,
+            borderRadius: hasSpotlight ? `${targetRect.borderRadius}px` : "0px",
+            border: hasSpotlight ? "2px solid var(--accent)" : "0px solid transparent",
+            boxShadow: hasSpotlight
+              ? "0 0 0 4px var(--accent-soft), 0 0 0 9999px rgba(15, 23, 42, 0.55)"
+              : "0 0 0 9999px rgba(15, 23, 42, 0.55)",
+            transition: morphMs > 0 ? `all ${morphMs}ms ${MORPH_EASING}` : "none",
+          }}
+        />
+      </div>
+
+      {/* Persistent fluid popover card */}
       <div
         ref={popoverRef}
         tabIndex={-1}
         style={{
-          top: `${popoverTop}px`,
-          left: `${popoverLeft}px`,
           width: `${popoverWidth}px`,
+          transform: `translate3d(${Math.round(popoverLeft)}px, ${Math.round(popoverTop)}px, 0)`,
+          opacity: isVisible ? 1 : 0,
+          transition: `transform ${morphMs}ms ${MORPH_EASING}, opacity ${fadeMs}ms ease`,
+          willChange: "transform, opacity",
         }}
-        className="fixed z-10 max-h-[calc(100vh-32px)] overflow-y-auto rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 shadow-2xl focus:outline-none"
+        className="fixed top-0 left-0 z-10 max-h-[calc(100vh-32px)] overflow-y-auto overflow-x-hidden rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] shadow-2xl focus:outline-none"
       >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--accent)]">
-              Step {safeStepIndex + 1} of {TOUR_STEPS.length}
-            </span>
-            <div className="flex items-center gap-1" aria-hidden="true">
-              {TOUR_STEPS.map((step, idx) => (
-                <span
-                  key={step.target}
-                  className="h-1.5 rounded-full transition-all duration-150"
-                  style={{
-                    width: idx === safeStepIndex ? "16px" : "6px",
-                    backgroundColor:
-                      idx === safeStepIndex ? "var(--accent)" : "var(--border-strong)",
-                  }}
-                />
-              ))}
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={markCompletedAndClose}
-            aria-label="Close tour"
-            className="rounded p-1 text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-surface-2)] hover:text-[var(--text-primary)]"
-          >
-            <X className="h-4 w-4" />
-          </button>
+        {/* Top animated progress bar */}
+        <div className="h-0.5 w-full bg-[var(--bg-surface-2)]" aria-hidden="true">
+          <div
+            className="h-full bg-[var(--accent)]"
+            style={{
+              width: `${progressPercent}%`,
+              transition:
+                progressMs > 0 ? `width ${progressMs}ms ${MORPH_EASING}` : "none",
+            }}
+          />
         </div>
 
-        <h3
-          id="onboarding-tour-title"
-          className="mt-2.5 text-sm font-semibold text-[var(--text-primary)]"
-        >
-          {currentStep.title}
-        </h3>
-        <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
-          {currentStep.description}
-        </p>
+        <div className="p-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--accent)]">
+                Step {safeStepIndex + 1} of {TOUR_STEPS.length}
+              </span>
+              <div className="flex items-center gap-1" aria-hidden="true">
+                {TOUR_STEPS.map((step, idx) => (
+                  <span
+                    key={step.target}
+                    className="h-1.5 rounded-full"
+                    style={{
+                      width: idx === safeStepIndex ? "16px" : "6px",
+                      backgroundColor:
+                        idx === safeStepIndex ? "var(--accent)" : "var(--border-strong)",
+                      opacity: idx === safeStepIndex ? 1 : 0.7,
+                      transition:
+                        progressMs > 0
+                          ? `width ${progressMs}ms ${MORPH_EASING}, background-color ${progressMs}ms ease, opacity ${progressMs}ms ease`
+                          : "none",
+                    }}
+                  />
+                ))}
+              </div>
+            </div>
 
-        <div className="mt-4 flex items-center justify-between gap-2 border-t border-[var(--border-crisp)] pt-3">
-          <button
-            type="button"
-            onClick={markCompletedAndClose}
-            className="rounded px-2 py-1 text-xs font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-surface-2)] hover:text-[var(--text-primary)]"
-          >
-            Skip Tour
-          </button>
-
-          <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setStepIndex((prev) => Math.max(0, prev - 1))}
-              disabled={safeStepIndex === 0}
-              className="inline-flex items-center gap-1 rounded border border-[var(--border-crisp)] bg-[var(--bg-surface-2)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] transition-colors duration-150 hover:border-[var(--border-strong)] disabled:cursor-not-allowed disabled:opacity-40"
+              onClick={markCompletedAndClose}
+              aria-label="Close tour"
+              className="rounded p-1 text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-surface-2)] hover:text-[var(--text-primary)]"
             >
-              <ChevronLeft className="h-3.5 w-3.5" />
-              <span>Back</span>
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div
+            key={currentStep.target}
+            className="wv-tour-content-fade"
+            style={{
+              animation:
+                contentFadeMs > 0 ? `wvTourContentFade ${contentFadeMs}ms ease-out` : "none",
+            }}
+          >
+            <h3
+              id="onboarding-tour-title"
+              className="mt-2.5 text-sm font-semibold text-[var(--text-primary)]"
+            >
+              {currentStep.title}
+            </h3>
+            <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+              {currentStep.description}
+            </p>
+          </div>
+
+          <div className="mt-4 flex items-center justify-between gap-2 border-t border-[var(--border-crisp)] pt-3">
+            <button
+              type="button"
+              onClick={markCompletedAndClose}
+              className="rounded px-2 py-1 text-xs font-medium text-[var(--text-secondary)] transition-colors duration-150 hover:bg-[var(--bg-surface-2)] hover:text-[var(--text-primary)]"
+            >
+              Skip Tour
             </button>
 
-            {safeStepIndex < TOUR_STEPS.length - 1 ? (
+            <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() =>
-                  setStepIndex((prev) => Math.min(TOUR_STEPS.length - 1, prev + 1))
-                }
-                className="inline-flex items-center gap-1 rounded bg-[var(--accent)] px-3 py-1 text-xs font-semibold text-[var(--accent-fg)] transition-colors duration-150 hover:bg-[var(--accent-hover)]"
+                onClick={() => setStepIndex((prev) => Math.max(0, prev - 1))}
+                disabled={safeStepIndex === 0}
+                className="inline-flex items-center gap-1 rounded border border-[var(--border-crisp)] bg-[var(--bg-surface-2)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] transition-colors duration-150 hover:border-[var(--border-strong)] disabled:cursor-not-allowed disabled:opacity-40"
               >
-                <span>Next</span>
-                <ChevronRight className="h-3.5 w-3.5" />
+                <ChevronLeft className="h-3.5 w-3.5" />
+                <span>Back</span>
               </button>
-            ) : (
-              <button
-                type="button"
-                onClick={markCompletedAndClose}
-                className="inline-flex items-center gap-1 rounded bg-[var(--accent)] px-3 py-1 text-xs font-semibold text-[var(--accent-fg)] transition-colors duration-150 hover:bg-[var(--accent-hover)]"
-              >
-                <span>Finish</span>
-              </button>
-            )}
+
+              {safeStepIndex < TOUR_STEPS.length - 1 ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setStepIndex((prev) => Math.min(TOUR_STEPS.length - 1, prev + 1))
+                  }
+                  className="inline-flex items-center gap-1 rounded bg-[var(--accent)] px-3 py-1 text-xs font-semibold text-[var(--accent-fg)] transition-colors duration-150 hover:bg-[var(--accent-hover)]"
+                >
+                  <span>Next</span>
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={markCompletedAndClose}
+                  className="inline-flex items-center gap-1 rounded bg-[var(--accent)] px-3 py-1 text-xs font-semibold text-[var(--accent-fg)] transition-colors duration-150 hover:bg-[var(--accent-hover)]"
+                >
+                  <span>Finish</span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>

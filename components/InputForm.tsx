@@ -2,6 +2,7 @@
 
 import { AlertTriangle, Loader2, Play, SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
+import { RfTerm } from "@/components/RfTerm";
 import type { WaveguideInput, WaveguidePreset } from "@/lib/waveguide/types";
 
 export interface PresetSyncSignal {
@@ -162,7 +163,8 @@ export function InputForm({
         </div>
 
         <span className="mt-0.5 block font-mono text-[10px] text-[var(--text-secondary)]">
-          Air-filled rectangular guide · εᵣ = 1, μᵣ = 1
+          Air-filled rectangular guide · <RfTerm term="εr">εᵣ</RfTerm> = 1,{" "}
+          <RfTerm term="μr">μᵣ</RfTerm> = 1
         </span>
       </div>
 
@@ -173,7 +175,7 @@ export function InputForm({
               htmlFor="input-a-mm"
               className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-secondary)]"
             >
-              Broad a (mm)
+              Broad <RfTerm term="a">a</RfTerm> (mm)
             </label>
             <input
               id="input-a-mm"
@@ -193,7 +195,7 @@ export function InputForm({
               htmlFor="input-b-mm"
               className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-secondary)]"
             >
-              Narrow b (mm)
+              Narrow <RfTerm term="b">b</RfTerm> (mm)
             </label>
             <input
               id="input-b-mm"
@@ -214,7 +216,7 @@ export function InputForm({
             htmlFor="input-f-ghz"
             className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-secondary)]"
           >
-            Operating Frequency f (GHz)
+            Operating Frequency <RfTerm term="f">f</RfTerm> (GHz)
           </label>
           <input
             id="input-f-ghz"
@@ -235,7 +237,7 @@ export function InputForm({
               htmlFor="input-m-max"
               className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-secondary)]"
             >
-              Max m (0–50)
+              Max <RfTerm term="m">m</RfTerm> (0–50)
             </label>
             <input
               id="input-m-max"
@@ -255,7 +257,7 @@ export function InputForm({
               htmlFor="input-n-max"
               className="block text-[11px] font-medium uppercase tracking-wider text-[var(--text-secondary)]"
             >
-              Max n (0–50)
+              Max <RfTerm term="n">n</RfTerm> (0–50)
             </label>
             <input
               id="input-n-max"

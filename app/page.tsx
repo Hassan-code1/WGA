@@ -4,6 +4,7 @@ import { AlertCircle } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ComplexitySection } from "@/components/ComplexitySection";
+import { FormulaSheet } from "@/components/FormulaSheet";
 import { GeometryDock } from "@/components/GeometryDock";
 import type { PresetSyncSignal } from "@/components/InputForm";
 import { ModesTable } from "@/components/ModesTable";
@@ -26,13 +27,13 @@ function SpectrumChartSkeleton() {
   return (
     <section
       aria-label="Loading Cutoff Frequency Spectrum Chart"
-      className="rounded-lg border border-[var(--border-crisp)] bg-[var(--bg-surface)] p-5"
+      className="flex h-full min-h-[340px] flex-col p-4 sm:p-5"
     >
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="skeleton-shimmer h-4 w-64 rounded" />
         <div className="skeleton-shimmer h-4 w-56 rounded" />
       </div>
-      <div className="skeleton-shimmer mt-4 h-[320px] w-full rounded-md border border-[var(--border-crisp)]" />
+      <div className="skeleton-shimmer mt-3 min-h-[268px] w-full flex-1 rounded border border-[var(--border-crisp)]" />
     </section>
   );
 }
@@ -77,10 +78,10 @@ function RfNetworkLabSkeleton() {
       </div>
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         <div className="space-y-5 xl:col-span-7">
-          <div className="skeleton-shimmer h-[320px] rounded-md border border-[var(--border-crisp)]" />
-          <div className="skeleton-shimmer h-[300px] rounded-md border border-[var(--border-crisp)]" />
+          <div className="skeleton-shimmer h-[320px] xl:h-[350px] rounded-md border border-[var(--border-crisp)]" />
+          <div className="skeleton-shimmer h-[300px] xl:h-[330px] rounded-md border border-[var(--border-crisp)]" />
         </div>
-        <div className="skeleton-shimmer h-[540px] rounded-md border border-[var(--border-crisp)] xl:col-span-5" />
+        <div className="skeleton-shimmer h-[540px] xl:h-[620px] rounded-md border border-[var(--border-crisp)] xl:col-span-5" />
       </div>
     </section>
   );
@@ -135,20 +136,27 @@ const INITIAL_WR90_INPUT: WaveguideInput = {
 
 function DashboardSkeleton() {
   return (
-    <div className="space-y-6" aria-label="Loading waveguide analysis">
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {[0, 1, 2, 3].map((idx) => (
-          <div
-            key={idx}
-            className="rounded-lg border border-[var(--border-crisp)] bg-[var(--bg-surface)] p-4"
-          >
-            <div className="skeleton-shimmer h-3 w-28 rounded" />
-            <div className="skeleton-shimmer mt-3 h-7 w-24 rounded" />
-            <div className="skeleton-shimmer mt-2 h-3 w-36 rounded" />
+    <div className="space-y-5" aria-label="Loading waveguide analysis">
+      <div className="overflow-hidden rounded-md border border-[var(--border-crisp)] bg-[var(--bg-surface)]">
+        <div className="grid grid-cols-1 lg:grid-cols-[270px_1fr] xl:grid-cols-[300px_1fr] 2xl:grid-cols-[330px_1fr]">
+          <div className="divide-y divide-[var(--border-crisp)] border-b border-[var(--border-crisp)] lg:border-b-0 lg:border-r">
+            {[0, 1, 2, 3].map((idx) => (
+              <div key={idx} className="px-4 py-3.5">
+                <div className="skeleton-shimmer h-3 w-28 rounded" />
+                <div className="skeleton-shimmer mt-2.5 h-6 w-24 rounded" />
+                <div className="skeleton-shimmer mt-2 h-3 w-36 rounded" />
+              </div>
+            ))}
           </div>
-        ))}
+          <div className="p-4 sm:p-5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="skeleton-shimmer h-4 w-56 rounded" />
+              <div className="skeleton-shimmer h-4 w-48 rounded" />
+            </div>
+            <div className="skeleton-shimmer mt-3 h-[280px] w-full rounded border border-[var(--border-crisp)]" />
+          </div>
+        </div>
       </div>
-      <div className="skeleton-shimmer h-[360px] rounded-lg border border-[var(--border-crisp)]" />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="skeleton-shimmer h-56 rounded-lg border border-[var(--border-crisp)]" />
         <div className="skeleton-shimmer h-56 rounded-lg border border-[var(--border-crisp)]" />
@@ -195,20 +203,6 @@ export default function Home() {
     });
     setAnalysisKey((prev) => prev + 1);
     setFilterResetKey((prev) => prev + 1);
-
-    if (!hasCheckedTourRef.current) {
-      hasCheckedTourRef.current = true;
-      try {
-        if (window.localStorage.getItem(TOUR_STORAGE_KEY) !== "true") {
-          window.setTimeout(() => {
-            setHasMountedTour(true);
-            setIsTourOpen(true);
-          }, 250);
-        }
-      } catch {
-        // Ignore storage errors in restricted environments.
-      }
-    }
   }, []);
 
   const runAnalysis = useCallback(
@@ -272,6 +266,34 @@ export default function Home() {
   useEffect(() => {
     void runAnalysis(INITIAL_WR90_INPUT);
   }, [runAnalysis]);
+
+  useEffect(() => {
+    if (isLoading || result === null || hasCheckedTourRef.current) {
+      return;
+    }
+
+    let completed = false;
+    try {
+      completed = window.localStorage.getItem(TOUR_STORAGE_KEY) === "true";
+    } catch {
+      // Ignore storage errors in restricted environments.
+    }
+
+    if (completed) {
+      hasCheckedTourRef.current = true;
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      hasCheckedTourRef.current = true;
+      setHasMountedTour(true);
+      setIsTourOpen(true);
+    }, 300);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [isLoading, result]);
 
   const handlePresetSelect = useCallback(
     (preset: WaveguidePreset) => {
@@ -383,7 +405,7 @@ export default function Home() {
         onPrint={handlePrint}
       />
 
-      <div className="mx-auto flex max-w-[1440px] flex-col gap-5 px-4 py-5 sm:px-6 lg:flex-row lg:items-start lg:gap-6 lg:px-8">
+      <div className="mx-auto flex w-full max-w-[2200px] flex-col gap-5 px-4 py-5 sm:px-6 lg:flex-row lg:items-start lg:gap-6 lg:px-6 xl:px-8 2xl:px-10">
         <GeometryDock
           initialInput={INITIAL_WR90_INPUT}
           result={result}
@@ -424,20 +446,30 @@ export default function Home() {
                   activeStep === "overview" ? "space-y-5" : "hidden print:block print:space-y-5"
                 } rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]`}
               >
-                <SummaryCards
-                  result={result}
-                  onLoadDefaultPreset={handleLoadDefaultPreset}
-                />
+                <div className="print-surface overflow-hidden rounded-md border border-[var(--border-crisp)] bg-[var(--bg-surface)]">
+                  <div className="grid grid-cols-1 lg:grid-cols-[270px_1fr] xl:grid-cols-[300px_1fr] 2xl:grid-cols-[330px_1fr]">
+                    <div className="border-b border-[var(--border-crisp)] lg:border-b-0 lg:border-r">
+                      <SummaryCards
+                        result={result}
+                        onLoadDefaultPreset={handleLoadDefaultPreset}
+                      />
+                    </div>
 
-                {activeStep === "overview" && (
-                  <SpectrumChart
-                    key={`chart-${analysisKey}`}
-                    modes={result.modes}
-                    operatingFrequencyGHz={result.input.f_GHz}
-                  />
-                )}
+                    <div className="min-w-0">
+                      {activeStep === "overview" && (
+                        <SpectrumChart
+                          key={`chart-${analysisKey}`}
+                          modes={result.modes}
+                          operatingFrequencyGHz={result.input.f_GHz}
+                        />
+                      )}
+                    </div>
+                  </div>
+                </div>
 
                 <TopModesAndDegenerates result={result} />
+
+                <FormulaSheet />
               </div>
 
               {/* Stage 2: Mode Explorer & Propagation Parameters — remains visible in @media print */}
@@ -513,26 +545,6 @@ export default function Home() {
           )}
         </main>
       </div>
-
-      <footer className="no-print border-t border-[var(--border-crisp)] bg-[var(--bg-surface)]/80 py-3.5 text-center text-xs text-[var(--text-secondary)]">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-4 sm:px-6 lg:px-8">
-          <span className="font-mono text-[11px]">
-            wvmodule — Rectangular Waveguide Propagation &amp; RF Lab
-          </span>
-          <span>
-            Built by Hassan Khan ·{" "}
-            <a
-              href="https://github.com/Hassan-code1"
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Connect on GitHub"
-              className="font-semibold text-[var(--accent)] underline-offset-4 hover:underline"
-            >
-              GitHub
-            </a>
-          </span>
-        </div>
-      </footer>
 
       {hasMountedTour && (
         <OnboardingTour
